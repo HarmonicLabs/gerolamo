@@ -3,10 +3,14 @@ import { BlockFetchBlock, BlockFetchNoBlocks } from "@harmoniclabs/ouroboros-min
 import { blake2b_256 } from "@harmoniclabs/crypto";
 import { AllegraHeader, AlonzoHeader, BabbageHeader, ConwayHeader, MaryHeader, MultiEraHeader, ShelleyHeader, MultiEraBlock, BabbageHeaderBody, ConwayHeaderBody } from "@harmoniclabs/cardano-ledger-ts";
 import { ChainSyncRollForward } from "@harmoniclabs/ouroboros-miniprotocols-ts";
-import { logger } from "./logger";
-import { calculateCardanoEpoch, calculatePreProdCardanoEpoch } from "./epochFromSlotCalculations";
-import { blockFrostFetchEra } from "./blockFrostFetchEra";
-import { fromHex, toHex } from "@harmoniclabs/uint8array-utils";
+import { logger } from "../utils/logger";
+import { calculateCardanoEpoch, calculatePreProdCardanoEpoch } from "../utils/epochFromSlotCalculations";
+import { blockFrostFetchEra } from "../utils/blockFrostFetchEra";
+import { toHex } from "@harmoniclabs/uint8array-utils";
+
+let currentEpochNonce: string | null = null;
+let epochNonceBF: string | null = null;
+let currentEpoch: number | BigInt | null = null;
 
 export async function headerParser(rollForward: Uint8Array) {
     // ERA directly from Multiplxer ChainSyncRollForward the ERA Enum starts at 0.
@@ -15,7 +19,10 @@ export async function headerParser(rollForward: Uint8Array) {
 
     if (!(
         data.data instanceof CborArray
-    )) throw new Error("invalid CBOR for header");
+    )) {
+        logger.error("Invalid CBOR for header: data not CborArray");
+        throw new Error("invalid CBOR for header");
+    }
 
     const blockHeaderData: Uint8Array = Cbor.encode(data.data).toBuffer();
     // logger.debug("blockHeaderData", toHex(blockHeaderData));
@@ -23,26 +30,38 @@ export async function headerParser(rollForward: Uint8Array) {
     // logger.debug("Lazy Header: ", lazyHeader);
     if (!(
         lazyHeader instanceof LazyCborArray
-    ) || !lazyHeader.array[1]) throw new Error("invalid CBOR for header");
+    ) || !lazyHeader.array[1]) {
+        logger.error("Invalid CBOR for header: lazyHeader not LazyCborArray or missing array[1]");
+        throw new Error("invalid CBOR for header");
+    }
 
     const blockHeaderParsed = Cbor.parse(lazyHeader.array[1]);
     // logger.debug("Block Header Parsed: ", blockHeaderParsed);
     if (!(
         blockHeaderParsed instanceof CborTag &&
         blockHeaderParsed.data instanceof CborBytes
-    )) throw new Error("invalid CBOR for header body");
+    )) {
+        logger.error("Invalid CBOR for header body: not CborTag with CborBytes");
+        throw new Error("invalid CBOR for header body");
+    }
 
     const blockHeaderBodyLazy = Cbor.parseLazy(blockHeaderParsed.data.bytes);
     if (!(
         blockHeaderBodyLazy instanceof LazyCborArray
-    )) throw new Error("invalid CBOR for header body");
+    )) {
+        logger.error("Invalid CBOR for header body: not LazyCborArray");
+        throw new Error("invalid CBOR for header body");
+    }
     // logger.debug("Block Header Body Lazy: ", blockHeaderBodyLazy.array);
     /*
      * We add +1 to era in multiplexer because it enums starts at 0 for the HFC.
      */
     if (!(
         lazyHeader.array[0] !== undefined && lazyHeader.array[0][0] !== undefined
-    )) throw new Error("Missing Era in MultiEra header");
+    )) {
+        logger.error("Missing Era in MultiEra header");
+        throw new Error("Missing Era in MultiEra header");
+    }
     const blcokHeaderBodyEra = lazyHeader.array[0][0] + 1;
     // logger.debug("Multiplexer Era: ", toHex(lazyHeader.array[1]), " Header Era: ", blcokHeaderBodyEra);
     // Parse the header based on era
@@ -78,21 +97,36 @@ export async function headerParser(rollForward: Uint8Array) {
     const headerEpoch = calculatePreProdCardanoEpoch(
         Number(multiEraHeader.header.body.slot),
     );
-    // const epochNonce = await blockFrostFetchEra(headerEpoch as number);
+    if( currentEpochNonce === null && currentEpoch === null ) 
+    {
+        currentEpochNonce = await blockFrostFetchEra(headerEpoch as number);
+        currentEpoch = headerEpoch;
+    };
+    if (Number(currentEpoch) < Number(headerEpoch)) {
+        currentEpoch = headerEpoch
+        currentEpochNonce = await blockFrostFetchEra(headerEpoch as number);
+    };
 
     const blockHeaderHash = blake2b_256(blockHeaderParsed.data.bytes);
-    // logger.debug("validator bytes", toHex(blockHeaderParsed.data.bytes))
     const slot = multiEraHeader.header.body.slot;
-    // logger.debug("\nBlockheader hash from validation: ", toHex(blockHeaderHash));
-    // logger.debug("Multiera Header: ", multiEraHeader);
+
+    logger.info("Parsed header successfully", {
+        era: blcokHeaderBodyEra,
+        slot: slot.toString(),
+        hash: toHex(blockHeaderHash)
+    });
 
     return ({   
         slot,
         blockHeaderHash,
         era: blcokHeaderBodyEra,
+        multiEraHeader,
+        currentEpochNonce,
     });
-}
+};
 
+
+/** Multi Era Block Parser */
 export async function blockParser(
     newBlock: BlockFetchNoBlocks | BlockFetchBlock,
 )
@@ -104,9 +138,17 @@ export async function blockParser(
     const lazyBlock = Cbor.parseLazy(newBlock.blockData);
     if (!(
         lazyBlock instanceof LazyCborArray
-    )) throw new Error("invalid CBOR for block");
+    )) {
+        logger.error("Invalid CBOR for block: not LazyCborArray");
+        throw new Error("invalid CBOR for block");
+    }
     
     const newMultiEraBlock = MultiEraBlock.fromCbor(newBlock.blockData);
+
+    logger.debug("Parsed block successfully", {
+        era: newMultiEraBlock.era,
+        slot: newMultiEraBlock.block.header.body.slot.toString()
+    });
 
     return newMultiEraBlock;
 };

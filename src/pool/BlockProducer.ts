@@ -96,7 +96,7 @@ export interface ProducerNode {
      */
     greetingTx?(): Promise<{ hash: Uint8Array; bytes: Uint8Array } | null>;
     /** Leader schedule for an epoch (worker in production, in-process in tests). */
-    schedule(input: { epoch: number; nonceHex: string; sigma: { num: bigint; den: bigint }; vrf: VrfKey }): Promise<LeaderSlot[]>;
+    schedule(input: { epoch: number; nonceHex: string; sigma: { num: bigint; den: bigint }; vrf: VrfKey; network?: EpochNetwork }): Promise<LeaderSlot[]>;
     /** The block our chain holds at a slot (index lookup), for confirmed / ghosted / stolen outcomes. */
     blockAtSlot?(slot: bigint): Promise<{ hash: string; blockNo: number } | null>;
     /**
@@ -532,10 +532,14 @@ export class BlockProducer {
                 // A relaunch must not redo the VRF pass (72–329 s): the state file keeps each
                 // epoch's slots with the nonce they were computed from.
                 const cached = this.cachedSchedules.get(e);
-                const slots = cached && cached.nonce === nonce && cached.sigma === `${sigma.num}/${sigma.den}`
-                    ? cached.slots
-                    : await this.node.schedule({ epoch: e, nonceHex: nonce, sigma, vrf: this.vrf });
-                if (!(cached && cached.slots === slots)) this.cachedSchedules.set(e, { nonce, sigma: `${sigma.num}/${sigma.den}`, slots });
+                // The worker's fallback geometry is preview's: a state file written on another network
+                // can hold slots outside this epoch. Reuse only slots that land in epoch e here.
+                const cacheFits = !!cached && cached.nonce === nonce && cached.sigma === `${sigma.num}/${sigma.den}`
+                    && cached.slots.every((s) => Number(epochForSlot(s.slot, this.node.network)) === e);
+                const slots = cacheFits
+                    ? cached!.slots
+                    : await this.node.schedule({ epoch: e, nonceHex: nonce, sigma, vrf: this.vrf, network: this.node.network });
+                if (!(cacheFits && cached!.slots === slots)) this.cachedSchedules.set(e, { nonce, sigma: `${sigma.num}/${sigma.den}`, slots });
                 for (const s of slots) this.leaderSlots.set(s.slot.toString(), s);
                 this.scheduled.add(e);
                 this.scheduledNonce.set(e, nonce);

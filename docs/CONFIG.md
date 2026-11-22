@@ -29,6 +29,7 @@ with `--set key.path=value`. Secrets have no plain flag: put them in config.json
 | `--n2n-ws` / `--no-n2n-ws` | `n2n.ws.enabled` | `false` | N2N over WebSocket (browser nodes) | - |
 | `--n2n-ws-port <int>` | `n2n.ws.port` | `3002` | N2N-over-WebSocket port | `GEROLAMO_N2N_WS_PORT` |
 | `--n2n-ws-host <string>` | `n2n.ws.host` | `"0.0.0.0"` | N2N-over-WebSocket bind address | `GEROLAMO_N2N_WS_HOST` |
+| - | `producer.headerProtocolVersion` | ledger value | First-block header protocol version `{ "major": <int>, "minor": <int> }` (config file only, no flag/env; e.g. `{ "major": 11, "minor": 42 }`); when unset the producer uses the epoch's ledger protocol version | - |
 | `--prometheus <string>` | - | - | Prometheus endpoint: host:port, a port, or off (overrides config prometheus.*) | `GEROLAMO_PROMETHEUS` |
 | `--utxorpc <string>` | - | - | UTxO RPC: on, off, host:port or a port (overrides config utxorpc.*) | `GEROLAMO_UTXORPC` |
 | `--mithril-artifacts <string>` | - | - | Serve a Mithril artifact store from this directory, or off (overrides config mithril.*) | `GEROLAMO_MITHRIL_ARTIFACTS` |

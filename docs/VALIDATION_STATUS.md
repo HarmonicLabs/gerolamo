@@ -1,4 +1,17 @@
-# Validation status — 2026-09-04
+# Validation status — 2026-11-22
+
+> Prepend: **2026-11-22 — preprod block production live.** Preprod pool `97f7baea…` (GERO) has
+> 1,010,000 ADA active stake from epoch 327 and 17 leader slots. The first scheduled slot
+> (139,623,478 @ 00:17:58 UTC) was missed because the leader schedule had been computed with the
+> worker's preview geometry (`scheduleInWorker` default); fixed in `fe009a5`, schedule then
+> recomputed. At slot 139,642,217 the producer forged block 5,441,359 (hash `13414a07…`, 1 tx,
+> greeting), which was **ghosted 3 s later by the Praos tie-break** (equal height, TPREP's lower
+> VRF at slot 139,642,220 won); the greeting is queued for the next block. Concurrent fixes:
+> `GET /block` now reads the chunk block store when SQLite has no row (`f500893`), the explorer-lag
+> alert requires two consecutive checks (`ce7d10a`), and the schedule path has no preview fallback
+> (`7812110`). Header badge `headerProtocolVersion` 11.42 is configured; peer acceptance is proven
+> only when a block of ours becomes canonical on an explorer. Deployed image rebuilt 2026-11-22
+> 06:29 UTC; relay health, producer health and pool active stake verified live.
 
 Consolidated state of `PLAN_FULL_VALIDATION.md` after the from-genesis proving
 runs. The plan file keeps the chronological log; this page is the current

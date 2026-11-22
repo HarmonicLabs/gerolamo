@@ -1,4 +1,4 @@
-# Runbook — a Gerolamo preprod node on a fresh machine (2026-09-21)
+# Runbook — a Gerolamo preprod node on a fresh machine (2026-11-22)
 
 Target: a preprod data node in block-store + LMDB mode, bootstrapped from a Mithril snapshot,
 kept alive by the supervisor, verified against the network — then, once it has passed an epoch
@@ -109,7 +109,7 @@ tables and the mini-Blockfrost projection.
    mode 600.
 2. Add to `config.json`: `"role": "producer"`, `"producer": { "coldVkeyFile", "kesSkeyFile",
    "vrfSkeyFile", "opcertFile", "stateFile": "$D/producer-state.json", "dryRun": true,
-   "headerProtocolVersion": { "major": <current>, "minor": 67 } }`, and
+   "headerProtocolVersion": { "major": 11, "minor": 42 } }`, and
    `"n2n.publicAddress": "<public ip>:3001"` matching the pool's registered relay.
 3. Restart; check the log for the opcert counter/period line and the epoch schedule
    (`Block producer: epoch N schedule: k leader slot(s)`), then
@@ -118,6 +118,42 @@ tables and the mini-Blockfrost projection.
    must print `validateHeader (VRF / leader / KES / opcert): PASS`.
 4. Set `"dryRun": false` and restart before the first scheduled slot. Confirm the forged block on
    a public explorer and on the node's own `/metrics` (`producer.leaderSlots` outcomes).
+
+## 8. Ops, the public WebSocket endpoint, and block-production gotchas (2026-11-22)
+
+Scripts and systemd units live in `ops/` (`gerolamo-health.sh`, `node-log-watch.sh`, `health-log.sh`,
+`deploy-preprod.sh`, dingo bring-up). Install the watchers with `sudo cp ops/systemd/*.service
+/etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now
+gerolamo-health gerolamo-logwatch`; their stdout appends to `logs/alerts.log`. Deploy through
+`deploy-preprod.sh`: it touches `node/.maintenance`, so the log watcher does not page while the
+containers are deliberately replaced.
+
+The relay must pull from the producer, or forged blocks die locally (`0 carrier(s) attached — a block
+forged now would not leave this node`). Relay `topology.json` local root:
+
+```json
+"localRoots": [{ "accessPoints": [{ "address": "gerolamo-preprod-producer", "port": 3001 }],
+                 "advertise": false, "valency": 1, "trustable": true }]
+```
+
+Public N2N-over-WebSocket: TLS terminates on the nginx box (192.168.1.212); certbot/Let's Encrypt
+issues `n2n.onchainapps.io` (renewal dry-run verified, timer active). `/ws-n2n` is rewritten to the
+node's canonical `/n2n` (kept as an alias), `/webrtc-n2n` is reserved for the WebRTC experiment. The
+proxy sets `Upgrade`/`Connection`, `proxy_buffering off`, 3600 s read/send timeouts, writes
+`/var/log/nginx/n2n-access.log`, and applies per-IP limits (8 concurrent ws, 10 handshakes/s, 429 on
+refusal). Clients use `wss://n2n.onchainapps.io/ws-n2n` with subprotocol `cardano-n2n.v1`.
+
+Block production:
+- The leader schedule must run on the node's own network (`fe009a5`). A preview-geometry schedule
+  puts the slots at slot 28 M (2023 dates) and nothing is ever forged; after any schedule change,
+  check the logged `first <slot>` falls inside the current epoch.
+- Praos tie-break can ghost a valid block. Preprod block 5,441,359 was forged at slot 139,642,217,
+  then TPREP's equal-height block (slot 139,642,220, lower VRF) won; the outcome tracker marks ours
+  `ghosted` and the greeting transaction is retried in the next block.
+- `GET /block/{slot|hash}` falls back to the chunk store (`f500893`); before it, fresh post-snapshot
+  blocks returned "Block not found".
+- `producer.headerProtocolVersion` 11.42 is the badge; peer acceptance is only proven once one of
+  our blocks becomes canonical on a public explorer.
 
 ## Known limits (2026-09-21)
 

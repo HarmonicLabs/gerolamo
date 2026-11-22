@@ -91,6 +91,22 @@ Environment overrides:
 - `GEROLAMO_N2N_HOST` overrides bind host.
 - `GEROLAMO_N2N_PORT` enables/overrides the TCP port.
 
+### Public WebSocket endpoint (2026-11-22)
+
+The reference deployment terminates TLS at the nginx box (192.168.1.212, certbot/Let's Encrypt
+`n2n.onchainapps.io`) and forwards to the preprod relay's `n2n.ws` listener:
+
+| Public path | Upstream |
+|---|---|
+| `wss://n2n.onchainapps.io/ws-n2n` (canonical) | `ws://relay:3014/n2n` (nginx rewrites `/ws-n2n` → `/n2n`) |
+| `wss://n2n.onchainapps.io/n2n` | alias, path kept |
+| `wss://n2n.onchainapps.io/webrtc-n2n` | reserved for the WebRTC experiment (today forwards to `/n2n`) |
+
+Clients offer the subprotocol `cardano-n2n.v1`. The proxy disables buffering, keeps 3600 s
+read/send timeouts, logs to `/var/log/nginx/n2n-access.log`, and limits per IP (8 concurrent
+WebSockets, 10 handshakes/s, 429 on refusal). The node's own WS server answers `/n2n`, `/relay`
+and `/` only.
+
 ### Handshake contract
 
 1. Parse an N2N `MsgProposeVersions` table.

@@ -905,7 +905,7 @@ let nextId = 1;
 const pending = new Map<number, { resolve: (s: LeaderSlot[]) => void; reject: (e: Error) => void }>();
 
 /** Run leaderSlotsForEpoch in a dedicated worker; the VRF secret is copied for the call and zeroed there. */
-export function scheduleInWorker(input: { epoch: number; nonceHex: string; sigma: { num: bigint; den: bigint }; vrf: VrfKey; network?: EpochNetwork; activeSlotsCoeff?: number }): Promise<LeaderSlot[]> {
+export function scheduleInWorker(input: { epoch: number; nonceHex: string; sigma: { num: bigint; den: bigint }; vrf: VrfKey; network: EpochNetwork; activeSlotsCoeff?: number }): Promise<LeaderSlot[]> {
     if (!worker) {
         worker = new Worker(new URL("./scheduleWorker.ts", import.meta.url).href);
         worker.postMessage(settingsMessage());
@@ -921,6 +921,6 @@ export function scheduleInWorker(input: { epoch: number; nonceHex: string; sigma
     const vrfSkey = Uint8Array.from(input.vrf.skey);
     return new Promise((resolve, reject) => {
         pending.set(id, { resolve, reject });
-        worker!.postMessage({ id, input: { epoch: input.epoch, nonceHex: input.nonceHex, sigma: { num: input.sigma.num.toString(), den: input.sigma.den.toString() }, activeSlotsCoeff: input.activeSlotsCoeff ?? 0.05, network: input.network ?? "preview", vrfSkey, vrfVkey: Uint8Array.from(input.vrf.vkey) } }, [vrfSkey.buffer]);
+        worker!.postMessage({ id, input: { epoch: input.epoch, nonceHex: input.nonceHex, sigma: { num: input.sigma.num.toString(), den: input.sigma.den.toString() }, activeSlotsCoeff: input.activeSlotsCoeff ?? 0.05, network: input.network, vrfSkey, vrfVkey: Uint8Array.from(input.vrf.vkey) } }, [vrfSkey.buffer]);
     });
 }

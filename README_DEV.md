@@ -87,6 +87,12 @@ curl http://localhost:3030/block/9158475  # HTTP port 3030, raw CBOR
 5. **Peer Promotion**: new→warm→hot, PeerSharing.
 6. **Multi-Era**: Full Byron/Shelley validation.
 7. **Mainnet Sync**.
+8. **Ledger-state compression research** (Michele ask, 2026-11-22): measure how far a custom
+   ledger-state format shrinks the store — repeated payment addresses/credentials, repeated asset
+   policies/names inside `MultiAsset`, script refs — against the current raw-CBOR rows
+   (`docs/UTXO_STORE_DIFF_2026-10-31.md`); build on the MemPack decode scaffold in
+   `docs/a2-utxohd-mem-codec-research.md`. Deliverable: per-field repetition stats on a real
+   preprod UTxO set, a candidate encoding, and a measured on-disk ratio.
 
 ## Developer Workflows
 

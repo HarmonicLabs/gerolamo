@@ -63,7 +63,8 @@ import {
     setPeersListener,
 } from "./liveEvents";
 import { blockStoreMode, getNodeBlockStore, primaryBlockStore, relayChainStoreOverride } from "../storage/nodeBlockStore";
-import { recentOnSelectedChain } from "../storage/blockReads";
+import { recentOnSelectedChain, getBlockBySlot as storeBlockBySlot, getBlockByHash as storeBlockByHash } from "../storage/blockReads";
+import type { BlockStore } from "../storage/blockStore";
 import { blockNoOf } from "../storage/volatileStore";
 
 /** The newest stored blocks for the stats page (index walk on `blocks(slot)`, cached 2 s). */
@@ -85,6 +86,22 @@ async function blockStoreSummary(): Promise<{ mode: string; dir: string; chunks:
     if (!store) return null;
     const tip = await store.immutableTip().catch(() => null);
     return { mode: blockStoreMode(), dir: store.dir, chunks: store.chunks.chunks().length, immutableSlot: tip?.slot ?? null, volatileBlocks: store.volatile.size, relayStore: relayChainStoreOverride() ? "chunks" : "sqlite" };
+}
+
+/**
+ * The row for GET /block/{slot|hash}: the SQLite row first, then the chunk-backed block store —
+ * its positional row keeps the block bytes at index 6 exactly like the SQLite one. Fresh blocks
+ * after a snapshot import live only in the store (primary mode does not write the blocks table).
+ */
+export async function blockRowForId(id: string, store: BlockStore | null): Promise<any | null> {
+    const isSlot = /^\d+n?$/.test(id);
+    const slot = isSlot ? BigInt(id.replace("n", "")) : null;
+    let dbRow: any = null;
+    try { dbRow = isSlot ? await getBlockBySlot(slot!) : await getBlockByHash(id); } catch { dbRow = null; }
+    const dbBytes = Array.isArray(dbRow) ? dbRow[6] : dbRow?.block_data;
+    if (dbBytes instanceof Uint8Array && dbBytes.length > 0) return dbRow;
+    if (!store) return dbRow;
+    return isSlot ? await storeBlockBySlot(store, slot!) : await storeBlockByHash(store, id);
 }
 
 /** Shared-mempool summary for the stats page (cached 2 s). */
@@ -514,14 +531,7 @@ export async function startPeerBlockServer(
             );
         }
         const id = decodeURIComponent(url.pathname.slice(7));
-        let row: any;
-
-        if (/^\d+n?$/.test(id)) {
-            const slot = BigInt(id.replace("n", ""));
-            row = (await getBlockBySlot(slot)) ?? null;
-        } else {
-            row = (await getBlockByHash(id)) ?? null;
-        }
+        const row = await blockRowForId(id, getNodeBlockStore());
 
         const blockData: unknown = Array.isArray(row) ? row[6] : row?.block_data;
         if (!(blockData instanceof Uint8Array) || blockData.length === 0) {

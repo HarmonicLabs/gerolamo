@@ -12,7 +12,7 @@ STATE=/home/don/gerolamo/node/health.state
 mkdir -p "$STATE"
 CYCLE=300
 
-prev_active=""; prev_minted=""; prev_epoch=""
+prev_active=""; prev_minted=""; prev_epoch=""; prev_lag=""
 
 while :; do
   health=$(curl -s --max-time 5 "$API/health")
@@ -26,7 +26,11 @@ while :; do
   st=$(curl -s --max-time 8 "$API/api/v0/gerolamo/status")
   epoch=$(printf '%s' "$st" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d["tip"]["epoch"])' 2>/dev/null)
   lag=$(printf '%s' "$st" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d["index"]["lag_slots"])' 2>/dev/null)
-  [ -n "${lag:-}" ] && [ "$lag" -gt 5000 ] 2>/dev/null && echo "ALERT explorer index lag ${lag} slots behind the tip"
+  if [ -n "${lag:-}" ] && [ "${lag:-0}" -gt 5000 ] 2>/dev/null; then
+    # Two checks in a row: index catch-up after a snapshot import is expected and noisy on one check.
+    [ -n "${prev_lag:-}" ] && [ "${prev_lag:-0}" -gt 5000 ] 2>/dev/null && echo "ALERT explorer index lag ${lag} slots behind the tip (two consecutive checks)"
+  fi
+  prev_lag="${lag:-}"
 
   pool=$(curl -s --max-time 8 "$API/api/v0/pools/$POOL")
   active=$(printf '%s' "$pool" | python3 -c 'import json,sys;print(json.load(sys.stdin)["active_stake"])' 2>/dev/null)

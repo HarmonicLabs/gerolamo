@@ -1,0 +1,35 @@
+services:
+  gerolamo-devnet-producer:
+    image: gerolamo:preprod
+    container_name: gerolamo-devnet-producer
+    restart: unless-stopped
+    stop_grace_period: 60s
+    user: "1000:1000"
+    command: ["--network","devnet","--bootstrap","genesis","--port","3030","--role","producer","--","--config","/data/config.json","--relay-store","chunks","--chain-selection","praos"]
+    volumes:
+      - /home/don/gerolamo/devnet:/data
+      - /home/don/gerolamo/devnet/keys:/keys:ro
+    ports:
+      - "3015:3001"
+      - "127.0.0.1:3052:3030"
+    networks: [gerolamo-docker_default]
+    mem_limit: 4g
+    cpus: 2
+  gerolamo-devnet-relay:
+    image: gerolamo:preprod
+    container_name: gerolamo-devnet-relay
+    restart: unless-stopped
+    stop_grace_period: 60s
+    user: "1000:1000"
+    command: ["--network","devnet","--bootstrap","genesis","--port","3030","--role","relay","--","--config","/data/config.json","--relay-store","chunks","--chain-selection","praos"]
+    volumes:
+      - /home/don/gerolamo/devnet/relay:/data
+    ports:
+      - "3016:3001"
+      - "127.0.0.1:3053:3030"
+    networks: [gerolamo-docker_default]
+    mem_limit: 4g
+    cpus: 2
+networks:
+  gerolamo-docker_default:
+    external: true

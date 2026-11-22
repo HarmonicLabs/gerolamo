@@ -17,6 +17,7 @@ layout, and the systemd units call the scripts by that path.
 | `node-log-watch.sh` | `node/node-log-watch.sh` | loop, 300 s | `ALERT` lines: container down/unhealthy/restarted, hard ERROR lines, rollbacks that delete data; routine peer noise filtered |
 | `health-log.sh` | `node/health-log.sh` | loop, 300 s | one status line per container (status, tip, lag, halt, producer next slot / KES, memory); restarts a halted or > 900 s stale node, at most once per hour |
 | `deploy-preprod.sh` | `node/deploy-preprod.sh` | manual | rebuilds `gerolamo:preprod` and recreates relay + producer with the maintenance marker set |
+| `docker-compose.devnet-relay.yml` | `node/docker-compose.devnet-relay.yml` | on demand | devnet producer + relay pair: N2N 3015/3016, APIs 3052/3053; the relay pulls from the producer so forged devnet blocks leave the node (`--relay-store chunks` on both) |
 | `after-gapfill.sh`, `start-dingo-preprod.sh`, `start-dingo-v93.sh` | `node/` | one-shot | chained bring-up of the dingo reference relay, serialised against the explorer gap-fill |
 | `devnet_forge_watch.sh` | `node/` | one-shot watch | waits for the devnet's first forged block |
 

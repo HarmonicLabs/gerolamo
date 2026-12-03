@@ -16,17 +16,21 @@ are not chain data.
 
 ## Profiles
 
-| | light | medium | archive |
-|---|---|---|---|
-| chain block store | **full** (decision) | full | full |
-| UTxO + address index | yes | yes | yes |
-| block/tx history | recent window | full | full |
-| asset / pool / epoch endpoints | latest + current | full current-state | full historical |
-| reward history | no | **yes** (decision) | yes |
-| per-epoch stake snapshots | current only | recent + current | all |
-| governance history | current | current | full |
-| API paths served | subset + capabilities doc | ~all chain-data paths | ~all chain-data paths |
-| Extra flags | `index.keepFullChain` (default true) | `index.rewardHistory` (default true) | all forced on |
+| | **tiny (Kupo mode)** | light | medium | archive |
+|---|---|---|---|---|
+| chain block store | **pruned window** (Kupo-class) | **full** (decision) | full | full |
+| UTxO + address index | yes | yes | yes | yes |
+| block/tx history | recent only | recent window | full | full |
+| asset / pool / epoch endpoints | current only | latest + current | full current-state | full historical |
+| reward history | no | no | **yes** (decision) | yes |
+| per-epoch stake snapshots | no | current only | recent + current | all |
+| governance history | no | current | current | full |
+| API paths served | UTxO/address/submit subset | subset + capabilities doc | ~all chain-data paths | ~all chain-data paths |
+| Extra flags | `index.keepFullChain=false` (default), `index.pruneAfterEpochs` | `index.keepFullChain=true` | `index.rewardHistory=true` | all forced on |
+
+Naming: config value is `tiny`; the docs and UI label it **"tiny (Kupo mode)"** so operators
+recognise the trade-off immediately. Tiny is the only profile that prunes the chunk store, and
+it is the closest analogue to a pruned Kupo index (~12 GB pruned vs our node+index overhead).
 
 Both "light keeps full chain" and "medium keeps rewards" are **defaults, not laws**: each becomes
 an explicit config flag so operators can trade disk for history later.
@@ -35,6 +39,7 @@ an explicit config flag so operators can trade disk for history later.
 
 | Profile | Mainnet disk | Mainnet RAM | CPU | Preprod disk | Preprod RAM | Sync |
 |---|---|---|---|---|---|---|
+| tiny (Kupo mode) | 25–45 GB (pruned chain window + UTxO) | 4 GB | 2 | 3–6 GB | 2 GB | minutes (Mithril) |
 | light | 270–330 GB (chain ~240 GB + UTxO/address index) | 6–8 GB | 2–4 | 25–40 GB | 4 GB | minutes (Mithril) + index |
 | medium | 450–600 GB (chain + tx/block + reward history) | 16 GB | 4–8 | 100–130 GB | 8–12 GB | hours (Mithril + backfill) |
 | archive | 700 GB–1 TB (db-sync-class depth) | 32–64 GB | 8+ | 130–170 GB | 12–16 GB | 1–3 days or snapshot + backfill |
@@ -46,8 +51,8 @@ not yet measured — the plan's first archive measurement must replace them.
 
 ## Architecture
 
-- One binary, one `/api/v0/*` router. `indexProfile: "light" | "medium" | "archive"` in
-  `config.json` (flag `--index-profile`).
+- One binary, one `/api/v0/*` router. `indexProfile: "tiny" | "light" | "medium" | "archive"` in
+  `config.json` (flag `--index-profile`). Docs label `tiny` as **Kupo mode**.
 - Capability mask: root `GET /` returns the profile's served paths in Blockfrost's root shape;
   a path outside the mask answers Blockfrost-shaped `400/501` (`status_code`, `error`,
   `message`), never a bare 404.
@@ -61,13 +66,15 @@ not yet measured — the plan's first archive measurement must replace them.
 
 ## Delivery phases
 
-1. **Settings + capability doc**: `indexProfile` setting, config docs, capability root,
+1. **Settings + capability doc**: `indexProfile` setting (four values), config docs, capability root,
    Blockfrost-shaped unsupported-path errors. Gate: route tests + settings docs.
-2. **light**: explorer worker off/windowed, UTxO/address-only index, endpoints masked,
+2. **tiny (Kupo mode)**: prune chunks to the window, UTxO/address-only index, masked endpoints,
+   measured disk on preprod.
+3. **light**: explorer worker off/windowed, UTxO/address index, endpoints masked,
    measured disk on preprod vs the full explorer DB.
-3. **medium**: full tx/block history + reward history on by default; measure preprod disk and
+4. **medium**: full tx/block history + reward history on by default; measure preprod disk and
    `bun test` route conformance.
-4. **archive**: backfill all history from chunks, no pruning, replace the estimate table with a
+5. **archive**: backfill all history from chunks, no pruning, replace the estimate table with a
    measured run (preprod first).
 
 Each phase is a harbor slice; acceptance must include a measured disk/RAM number, not an estimate.

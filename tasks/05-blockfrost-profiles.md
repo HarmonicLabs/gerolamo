@@ -1,4 +1,4 @@
-# 05-blockfrost-profiles — One Blockfrost API with light / medium / archive index profiles
+# 05-blockfrost-profiles — One Blockfrost API with tiny (Kupo mode) / light / medium / archive index profiles
 
 > Phase 1 of `docs/PLAN_BLOCKFROST_PROFILES.md`: settings + capability surface. The index-depth
 > work is slices 06/07/08, one per profile.
@@ -9,7 +9,7 @@
 
 ## Task
 
-Introduce `indexProfile: "light" | "medium" | "archive"` (default `medium`) as a config/flag
+Introduce `indexProfile: "tiny" | "light" | "medium" | "archive"` (default `medium`) as a config/flag
 setting, and make the Blockfrost root answer a **capability document** for the selected profile.
 A path the profile does not serve returns a Blockfrost-shaped `400/501` (`status_code`, `error`,
 `message`) instead of a bare 404. No storage behaviour changes in this slice — the profiles are
@@ -17,7 +17,7 @@ declared, exposed and testable first.
 
 ## Asked vs inferred
 
-- **Asked explicitly:** three Blockfrost options (light/medium/archive) inside Gerolamo.
+- **Asked explicitly:** four Blockfrost options (tiny/Kupo mode, light, medium, archive) inside Gerolamo.
 - **Inferred:** profiles are an index-depth setting on one API, not three APIs or a db-sync dependency.
 - **Out of scope:** retention/backfill workers, reward-history gating, archive backfill, `/ipfs`, `/nutlink`, `/metrics`, PostgreSQL.
 
@@ -44,7 +44,7 @@ declared, exposed and testable first.
 
 ## Decisions for the human
 
-Profile semantics are fixed in `docs/PLAN_BLOCKFROST_PROFILES.md` (light keeps full chain, medium keeps reward history, both optional flags default on). Default profile is **medium**; say so if light should be the shipped default.
+Profile semantics are fixed in `docs/PLAN_BLOCKFROST_PROFILES.md`: **tiny** is Kupo mode (pruned chain, no history), **light** keeps the full chain, **medium** keeps reward history, **archive** is db-sync depth. Retention choices are flags defaulting on. Default profile is **medium**; say so if light should be the shipped default.
 
 ---
 

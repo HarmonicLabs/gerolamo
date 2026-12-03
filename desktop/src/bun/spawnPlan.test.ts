@@ -95,6 +95,20 @@ describe("buildMithrilSpawn", () => {
     expect(plan.cwd).toBe("/tmp/repo");
   });
 
+  test("AOT binary: mithril-bootstrap runs the binary with cwd = config root", () => {
+    const plan = buildMithrilSpawn({
+      bunPath: "/opt/bun/bin/bun",
+      repoRoot: "/opt/gerolamo",
+      aotBinary: "/app/bin/gerolamo-aot",
+      aotConfigRoot: "/app/config-root",
+      network: "preprod",
+      dbPath: "/tmp/g.db",
+      snapshotDir: "/tmp/snap",
+    });
+    expect(plan.argv.slice(0, 4)).toEqual(["/app/bin/gerolamo-aot", "mithril-bootstrap", "--network", "preprod"]);
+    expect(plan.cwd).toBe("/app/config-root");
+  });
+
   test("adds --skip-apply when requested", () => {
     const plan = buildMithrilSpawn({
       bunPath: "/usr/bin/bun",

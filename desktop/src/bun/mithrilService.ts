@@ -14,7 +14,8 @@ import { join } from "node:path";
 import { detectInstallation } from "./detect";
 import { getAppDb, getInstance, saveInstance } from "./database";
 import { assertAbsPath } from "./paths";
-import { buildMithrilSpawn } from "./spawnPlan";
+import { buildMithrilSpawn, type SpawnPlan } from "./spawnPlan";
+import { resolveAotInstall } from "./aotNode";
 import { inferMithrilStage, writersConflict, type MithrilStage } from "./mithrilStage";
 import type { BootstrapStatus } from "../shared/types";
 
@@ -96,24 +97,38 @@ export async function startBootstrap(id: string): Promise<{ ok: boolean; pid?: n
   }
   if (bootstrapAlive()) return { ok: false, error: "Bootstrap already running" };
 
-  const detected = await detectInstallation(config.repoPath);
-  if (!detected.ok || !detected.bunPath || !detected.repoPath) {
-    return { ok: false, error: detected.error || "detect failed" };
+  const aot = resolveAotInstall(config.network);
+  let plan: SpawnPlan;
+  if (aot) {
+    plan = buildMithrilSpawn({
+      bunPath: "",
+      repoRoot: "",
+      aotBinary: aot.binary,
+      aotConfigRoot: aot.configRoot,
+      network: config.network,
+      dbPath: config.dbPath,
+      snapshotDir: config.snapshotDir,
+      skipApply: !!config.skipApply,
+    });
+  } else {
+    const detected = await detectInstallation(config.repoPath);
+    if (!detected.ok || !detected.bunPath || !detected.repoPath) {
+      return { ok: false, error: detected.error || "detect failed" };
+    }
+    plan = buildMithrilSpawn({
+      bunPath: detected.bunPath,
+      repoRoot: detected.repoPath,
+      network: config.network,
+      dbPath: config.dbPath,
+      snapshotDir: config.snapshotDir,
+      skipApply: !!config.skipApply,
+    });
   }
 
   mkdirSync(config.snapshotDir, { recursive: true });
   const logPath = join(config.instanceDir, "logs", "bootstrap.log");
   mkdirSync(join(config.instanceDir, "logs"), { recursive: true });
   writeFileSync(logPath, `[ui] mithril-bootstrap ${new Date().toISOString()}\n`, "utf8");
-
-  const plan = buildMithrilSpawn({
-    bunPath: detected.bunPath,
-    repoRoot: detected.repoPath,
-    network: config.network,
-    dbPath: config.dbPath,
-    snapshotDir: config.snapshotDir,
-    skipApply: !!config.skipApply,
-  });
 
   const logFd = openSync(logPath, "a");
   const child = spawn(plan.argv, {

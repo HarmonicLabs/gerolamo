@@ -41,15 +41,18 @@ export type MithrilSpawnInput = {
   dbPath: string;
   snapshotDir: string;
   skipApply?: boolean;
+  /** Compiled Gerolamo node; when set the bootstrap runs it directly instead of bun + source. */
+  aotBinary?: string | null;
+  /** cwd for the AOT binary: must contain src/config/<network>/config.json. */
+  aotConfigRoot?: string | null;
 };
 
 export function buildMithrilSpawn(input: MithrilSpawnInput): SpawnPlan {
   const dbPath = assertAbsPath(input.dbPath, "dbPath");
   const snapshotDir = assertAbsPath(input.snapshotDir, "snapshotDir");
+  const aot = input.aotBinary ? assertAbsPath(input.aotBinary, "aotBinary") : null;
   const argv = [
-    input.bunPath,
-    "src/index.ts",
-    "mithril-bootstrap",
+    ...(aot ? [aot, "mithril-bootstrap"] : [input.bunPath, "src/index.ts", "mithril-bootstrap"]),
     "--network",
     input.network,
     "--engine",
@@ -60,5 +63,6 @@ export function buildMithrilSpawn(input: MithrilSpawnInput): SpawnPlan {
     dbPath,
   ];
   if (input.skipApply) argv.push("--skip-apply");
-  return { argv, cwd: input.repoRoot, env: {} };
+  const cwd = aot ? assertAbsPath(input.aotConfigRoot ?? "", "aotConfigRoot") : input.repoRoot;
+  return { argv, cwd, env: {} };
 }

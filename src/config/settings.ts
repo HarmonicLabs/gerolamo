@@ -132,6 +132,15 @@ let sources: Record<SettingId, "flag" | "config" | "default"> = Object.fromEntri
 
 /** The resolved settings (the defaults until initSettings runs). */
 export function settings(): Readonly<Settings> { return current; }
+
+/**
+ * Forced defaults for a Blockfrost index profile. tiny (Kupo mode) has no explorer
+ * index and keeps only a short report history; explicit flags do not override these.
+ */
+export function indexProfileDefaults(profile: string): { explorerWorker?: boolean; ledgerKeepEpochs?: number } {
+    if (profile === "tiny") return { explorerWorker: false, ledgerKeepEpochs: 4 };
+    return {};
+}
 export function settingSources(): Readonly<typeof sources> { return sources; }
 
 /** Replace the settings (startup, and tests). Missing ids keep their defaults. */

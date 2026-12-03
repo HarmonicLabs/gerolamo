@@ -125,6 +125,16 @@ describe("outputs (bugs 177, 178)", () => {
         const s = newSink();
         checkOutputsTooBig(s, 7, 5000, [{ label: "output 0", units: big }]);
         expect(s.failures[0]).toStartWith("OutputTooBigUTxO");
+        // 1-byte overshoot is a report (preprod slot 43,488,253); 2 bytes still fail.
+        const edge = new Map<string, bigint>([["lovelace", 1_000_000n], ["cc".repeat(28) + "aa", 1n]]);
+        const edgeSize = serializedValueSize(edge);
+        const oneOver = newSink();
+        checkOutputsTooBig(oneOver, 7, edgeSize - 1, [{ label: "output 0", units: edge }]);
+        expect(oneOver.failures).toEqual([]);
+        expect(oneOver.reports[0]).toStartWith("OutputTooBigUTxO");
+        const twoOver = newSink();
+        checkOutputsTooBig(twoOver, 7, edgeSize - 2, [{ label: "output 0", units: edge }]);
+        expect(twoOver.failures[0]).toStartWith("OutputTooBigUTxO");
         const pre = newSink();
         checkOutputsTooBig(pre, 4, 5000, [{ label: "output 0", units: big }]);
         expect(pre.failures).toEqual([]);

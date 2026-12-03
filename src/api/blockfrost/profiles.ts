@@ -63,7 +63,13 @@ export function isIndexProfile(value: unknown): value is IndexProfile {
     return typeof value === "string" && (INDEX_PROFILES as readonly string[]).includes(value);
 }
 
-export function capabilityDocument(profile: IndexProfile, paths: string[], baseUrl: string): Record<string, unknown> {
+export interface CapabilityExtra {
+    network?: string;
+    tip?: { slot: number; height: number | null };
+    epoch?: number | null;
+}
+
+export function capabilityDocument(profile: IndexProfile, paths: string[], baseUrl: string, extra: CapabilityExtra = {}): Record<string, unknown> {
     const features = featuresFor(profile);
     const served = paths.filter((p) => maskedReason(p, profile) === null);
     const masked = paths.filter((p) => maskedReason(p, profile) !== null);
@@ -72,7 +78,42 @@ export function capabilityDocument(profile: IndexProfile, paths: string[], baseU
         version: "0.1.92",
         profile,
         profiles: INDEX_PROFILES,
+        network: extra.network ?? null,
+        tip: extra.tip ?? null,
+        epoch: extra.epoch ?? null,
         features,
-        endpoints: { served: served.length, masked: masked.length, masked_paths: masked },
+        endpoints: { served: served.length, masked: masked.length, served_paths: served, masked_paths: masked },
     };
+}
+
+const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+
+/** Human-readable capability page for a browser paste; the JSON document stays the machine contract. */
+export function capabilityHtml(doc: Record<string, unknown>): string {
+    const endpoints = doc.endpoints as { served: number; masked: number; served_paths: string[]; masked_paths: string[] };
+    const profile = String(doc.profile);
+    const network = doc.network == null ? "unknown" : String(doc.network);
+    const tip = doc.tip as { slot: number; height: number | null } | null;
+    const rows = (paths: string[], cls: string) =>
+        paths.map((path) => `<li class="${cls}"><code>${esc(path)}</code></li>`).join("");
+    return `<!doctype html><html><head><meta charset="utf-8"><title>Gerolamo Blockfrost — ${esc(network)} / ${esc(profile)}</title>
+<style>body{margin:0;padding:32px;background:#0d1117;color:#e6edf3;font:14px/1.5 ui-sans-serif,system-ui,sans-serif}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:28px 0 8px;color:#8b949e;text-transform:uppercase;letter-spacing:.08em}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;max-width:900px}
+.card{background:#161b22;border:1px solid #30363d;border-radius:10px;padding:14px}
+.k{color:#8b949e;font-size:12px}.v{font-size:18px;font-weight:600;margin-top:2px}
+ul{columns:2;column-gap:32px;padding-left:18px;margin:0}li{break-inside:avoid;margin:2px 0}
+code{color:#79c0ff;font-size:12px}.masked code{color:#8b949e}a{color:#58a6ff}
+</style></head><body>
+<h1>Gerolamo Blockfrost-compatible API</h1>
+<div class="grid">
+<div class="card"><div class="k">network</div><div class="v">${esc(network)}</div></div>
+<div class="card"><div class="k">index profile (synced depth)</div><div class="v">${esc(profile)}</div></div>
+<div class="card"><div class="k">chain tip</div><div class="v">${tip ? `slot ${tip.slot}${tip.height == null ? "" : ` · height ${tip.height}`}` : "no tip yet"}</div></div>
+<div class="card"><div class="k">epoch</div><div class="v">${doc.epoch == null ? "—" : String(doc.epoch)}</div></div>
+</div>
+<h2>Served endpoints (${endpoints.served})</h2><ul>${rows(endpoints.served_paths, "served")}</ul>
+${endpoints.masked ? `<h2>Masked by this profile (${endpoints.masked})</h2><ul>${rows(endpoints.masked_paths, "masked")}</ul>` : ""}
+<p class="k">JSON contract: this page is served when <code>Accept: text/html</code>; API clients get the same document as JSON at <code>${esc(String(doc.url))}</code>.</p>
+</body></html>`;
 }

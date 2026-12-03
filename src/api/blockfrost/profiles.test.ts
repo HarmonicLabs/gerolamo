@@ -6,7 +6,7 @@ import {
     featuresFor,
     isIndexProfile,
     maskedReason,
-} from "./profiles";
+    capabilityHtml } from "./profiles";
 
 describe("blockfrost index profiles", () => {
     test("four profiles, medium is the default", () => {
@@ -57,5 +57,21 @@ describe("blockfrost index profiles", () => {
         expect((tiny.endpoints as any).masked_paths).toContain("/txs/{hash}");
         const medium = capabilityDocument("medium", paths, "http://127.0.0.1:3030/api/v0");
         expect((medium.endpoints as any).masked).toBe(0);
+        expect((medium.endpoints as any).served_paths).toEqual(paths);
+    });
+
+    test("capability extras: network, tip and a browser page", () => {
+        const doc = capabilityDocument("medium", ["/health", "/txs/{hash}"], "https://n2n.onchainapps.io/preprod/api/v0", {
+            network: "preprod",
+            tip: { slot: 140639685, height: 5486271 },
+            epoch: 329,
+        });
+        expect(doc.network).toBe("preprod");
+        expect(doc.epoch).toBe(329);
+        const html = capabilityHtml(doc);
+        expect(html).toContain("preprod");
+        expect(html).toContain("medium");
+        expect(html).toContain("140639685");
+        expect(html).toContain("/txs/{hash}");
     });
 });

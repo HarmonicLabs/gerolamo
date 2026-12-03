@@ -8,6 +8,8 @@
  * Phase 1 gates a curated set of history-dependent paths and publishes the capability document.
  * Storage writers/retention are wired per profile in the following slices (docs/PLAN_BLOCKFROST_PROFILES.md).
  */
+import vendored from "./blockfrost-openapi.responses.json";
+
 export const INDEX_PROFILES = ["tiny", "light", "medium", "archive"] as const;
 export type IndexProfile = (typeof INDEX_PROFILES)[number];
 export const DEFAULT_INDEX_PROFILE: IndexProfile = "medium";
@@ -63,10 +65,48 @@ export function isIndexProfile(value: unknown): value is IndexProfile {
     return typeof value === "string" && (INDEX_PROFILES as readonly string[]).includes(value);
 }
 
+export interface CompactSchema {
+    type: string;
+    keys?: Record<string, string>;
+    items?: CompactSchema;
+}
+
+/** Top-level shape only (object keys → type, arrays → item shape): enough for an agent to call the endpoint. */
+export function compactSchema(schema: unknown, depth = 0): CompactSchema {
+    const s = (schema ?? {}) as { type?: string; properties?: Record<string, { type?: string }>; items?: unknown };
+    if (depth > 3) return { type: "unknown" };
+    if (s.type === "array") return { type: "array", items: compactSchema(s.items, depth + 1) };
+    if (s.type === "object" && s.properties) {
+        const keys: Record<string, string> = {};
+        for (const [k, v] of Object.entries(s.properties)) keys[k] = String(v?.type ?? "unknown");
+        return { type: "object", keys };
+    }
+    return { type: String(s.type ?? "unknown") };
+}
+
+/** Per-endpoint help for the endpoints this profile serves, from the vendored Blockfrost 200 schemas. */
+export function endpointHelp(profile: IndexProfile, routes: ReadonlyArray<{ method: string; path: string }>): Record<string, unknown> {
+    const schemas = (vendored as { paths: Record<string, unknown> }).paths;
+    const out: Record<string, unknown> = {};
+    for (const r of routes) {
+        if (maskedReason(r.path, profile) !== null) continue;
+        out[r.path] ??= {
+            methods: [] as string[],
+            params: [...r.path.matchAll(/\{([^}]+)\}/g)].map((m) => m[1]),
+            response: compactSchema(schemas[r.path]),
+        };
+        ((out[r.path] as { methods: string[] }).methods).push(r.method);
+    }
+    return out;
+}
+
 export interface CapabilityExtra {
     network?: string;
     tip?: { slot: number; height: number | null };
     epoch?: number | null;
+    /** Compact per-endpoint shapes, served at /schema. */
+    schemas?: Record<string, unknown>;
+    openapi?: string;
 }
 
 export function capabilityDocument(profile: IndexProfile, paths: string[], baseUrl: string, extra: CapabilityExtra = {}): Record<string, unknown> {
@@ -82,6 +122,8 @@ export function capabilityDocument(profile: IndexProfile, paths: string[], baseU
         tip: extra.tip ?? null,
         epoch: extra.epoch ?? null,
         features,
+        docs: extra.openapi ? { openapi: extra.openapi, schema: `${baseUrl}/schema` } : undefined,
+        schemas: extra.schemas,
         endpoints: { served: served.length, masked: masked.length, served_paths: served, masked_paths: masked },
     };
 }

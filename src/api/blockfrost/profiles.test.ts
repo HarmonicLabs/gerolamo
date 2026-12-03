@@ -6,7 +6,9 @@ import {
     featuresFor,
     isIndexProfile,
     maskedReason,
-    capabilityHtml } from "./profiles";
+    capabilityHtml,
+    compactSchema,
+    endpointHelp } from "./profiles";
 
 describe("blockfrost index profiles", () => {
     test("four profiles, medium is the default", () => {
@@ -60,6 +62,24 @@ describe("blockfrost index profiles", () => {
         expect((medium.endpoints as any).served_paths).toEqual(paths);
     });
 
+    test("compact endpoint help: top-level shapes and profile masking", () => {
+        expect(compactSchema({ type: "object", properties: { a: { type: "integer" }, b: { type: "object" } } }))
+            .toEqual({ type: "object", keys: { a: "integer", b: "object" } });
+        expect(compactSchema({ type: "array", items: { type: "object", properties: { x: { type: "string" } } } }))
+            .toEqual({ type: "array", items: { type: "object", keys: { x: "string" } } });
+        const routes = [
+            { method: "GET", path: "/health" },
+            { method: "GET", path: "/txs/{hash}" },
+            { method: "GET", path: "/governance/proposals" },
+        ];
+        const medium = endpointHelp("medium", routes);
+        expect(Object.keys(medium)).toContain("/txs/{hash}");
+        expect((medium["/txs/{hash}"] as any).params).toEqual(["hash"]);
+        expect((medium["/txs/{hash}"] as any).response.type).not.toBe("unknown");
+        const tiny = endpointHelp("tiny", routes);
+        expect(Object.keys(tiny)).not.toContain("/txs/{hash}");
+        expect(Object.keys(tiny)).toContain("/health");
+    });
     test("capability extras: network, tip and a browser page", () => {
         const doc = capabilityDocument("medium", ["/health", "/txs/{hash}"], "https://n2n.onchainapps.io/preprod/api/v0", {
             network: "preprod",

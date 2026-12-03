@@ -29,7 +29,7 @@ import { assetRoutes } from "./blockfrost/routes/assets";
 import { poolRoutes } from "./blockfrost/routes/pools";
 import { governanceRoutes } from "./blockfrost/routes/governance";
 import { extensionRoutes } from "./blockfrost/routes/extensions";
-import { DEFAULT_INDEX_PROFILE, capabilityDocument, capabilityHtml, isIndexProfile, maskedReason, type IndexProfile } from "./blockfrost/profiles";
+import { DEFAULT_INDEX_PROFILE, capabilityDocument, capabilityHtml, endpointHelp, isIndexProfile, maskedReason, type IndexProfile } from "./blockfrost/profiles";
 
 export type { MiniBfSubmitResult, MiniBfSubmitTx };
 
@@ -71,7 +71,7 @@ export async function handleMiniBlockfrost(req: Request, url: URL, ctx: MiniBfCo
     const network = String(ctx.network ?? settings().network).toLowerCase();
     const rawProfile = String(settings().indexProfile ?? DEFAULT_INDEX_PROFILE);
     const profile: IndexProfile = isIndexProfile(rawProfile) ? rawProfile : DEFAULT_INDEX_PROFILE;
-    if (sub === "/") {
+    if (sub === "/" || sub === "/schema") {
         const paths = [...new Set(blockfrostRouter.list().map((r) => r.path))];
         const [slotRaw, heightRaw] = await Promise.all([getMaxSlot(), getMaxBlockNo()]);
         const tipSlot = Number(slotRaw ?? 0);
@@ -79,7 +79,10 @@ export async function handleMiniBlockfrost(req: Request, url: URL, ctx: MiniBfCo
             network,
             tip: tipSlot > 0 ? { slot: tipSlot, height: heightRaw == null ? null : Number(heightRaw) } : undefined,
             epoch: tipSlot > 0 ? Number(epochForSlot(tipSlot, normalizeEpochNetwork(network))) : null,
+            schemas: sub === "/schema" ? endpointHelp(profile, blockfrostRouter.list()) : undefined,
+            openapi: `${url.origin}/api/v0/openapi.json`,
         });
+        if (sub === "/schema") return json(doc);
         if ((req.headers.get("accept") ?? "").includes("text/html")) {
             return new Response(capabilityHtml(doc), { headers: { "Content-Type": "text/html; charset=utf-8", ...CORS_HEADERS } });
         }

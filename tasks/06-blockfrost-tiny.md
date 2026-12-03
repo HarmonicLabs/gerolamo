@@ -5,7 +5,7 @@
 
 **Status:** ready
 **Size:** M
-**Depends on:** `After #NN` or `none`
+**Depends on:** `After #05` (PR #11: indexProfile setting)
 
 ## Task
 
@@ -46,6 +46,8 @@ acceptance criterion is actually checked. Leave empty if the repo recipe already
 - Not loading `<near-miss skill>`: why not
 
 ## Decisions for the human
+
+Primitive shipped separately as PR #12 (`pruneBefore`); the profile wiring (tiny forces pruning, `index.pruneAfterEpochs` cutoff) is the remaining work and is blocked until #11 merges.
 
 Retention window: propose 2 epochs (rollback safety) + current epoch, chunks outside deleted. LMDB ledger diffs already keep `ledgerKeepEpochs` (default 30) — tiny should lower it to 4. Confirm the window before pruning code lands.
 

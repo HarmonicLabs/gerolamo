@@ -73,14 +73,18 @@ export async function handleMiniBlockfrost(req: Request, url: URL, ctx: MiniBfCo
     const profile: IndexProfile = isIndexProfile(rawProfile) ? rawProfile : DEFAULT_INDEX_PROFILE;
     if (sub === "/" || sub === "/schema") {
         const paths = [...new Set(blockfrostRouter.list().map((r) => r.path))];
+        // Behind the reverse proxy the request is plain HTTP; honour the forwarded scheme for links.
+        const fwdProto = (req.headers.get("x-forwarded-proto") ?? "").split(",")[0]!.trim().toLowerCase();
+        const proto = fwdProto === "https" || fwdProto === "http" ? fwdProto : url.protocol.replace(":", "");
+        const publicBase = `${proto}://${url.host}`;
         const [slotRaw, heightRaw] = await Promise.all([getMaxSlot(), getMaxBlockNo()]);
         const tipSlot = Number(slotRaw ?? 0);
-        const doc = capabilityDocument(profile, paths, `${url.origin}/api/v0`, {
+        const doc = capabilityDocument(profile, paths, `${publicBase}/api/v0`, {
             network,
             tip: tipSlot > 0 ? { slot: tipSlot, height: heightRaw == null ? null : Number(heightRaw) } : undefined,
             epoch: tipSlot > 0 ? Number(epochForSlot(tipSlot, normalizeEpochNetwork(network))) : null,
             schemas: sub === "/schema" ? endpointHelp(profile, blockfrostRouter.list()) : undefined,
-            openapi: `${url.origin}/api/v0/openapi.json`,
+            openapi: `${publicBase}/api/v0/openapi.json`,
         });
         if (sub === "/schema") {
             return (req.headers.get("accept") ?? "").includes("text/html")

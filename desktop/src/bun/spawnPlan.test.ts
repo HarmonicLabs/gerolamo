@@ -15,6 +15,34 @@ describe("buildNodeSpawn", () => {
     expect(plan.env).toEqual({});
   });
 
+  test("AOT binary: spawn the binary directly, cwd = config root", () => {
+    const plan = buildNodeSpawn({
+      bunPath: "/opt/bun/bin/bun",
+      repoRoot: "/opt/gerolamo",
+      aotBinary: "/app/bin/gerolamo-aot",
+      aotConfigRoot: "/app/config-root",
+      network: "preprod",
+      port: 3040,
+      dbPath: "/tmp/g.db",
+    });
+    expect(plan.argv).toEqual(["/app/bin/gerolamo-aot", "start-gerolamo", "--network", "preprod", "--port", "3040", "--db-path", "/tmp/g.db", "--no-n2c"]);
+    expect(plan.cwd).toBe("/app/config-root");
+    expect(plan.env).toEqual({});
+  });
+
+  test("AOT binary without a config root is rejected", () => {
+    expect(() =>
+      buildNodeSpawn({
+        bunPath: "/usr/bin/bun",
+        repoRoot: "/tmp/repo",
+        aotBinary: "/app/bin/gerolamo-aot",
+        network: "preprod",
+        port: 3030,
+        dbPath: "/tmp/g.db",
+      }),
+    ).toThrow(/aotConfigRoot/);
+  });
+
   test("rejects relative dbPath", () => {
     expect(() =>
       buildNodeSpawn({

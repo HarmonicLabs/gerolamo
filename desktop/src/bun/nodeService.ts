@@ -12,7 +12,8 @@ import { join } from "node:path";
 import { detectInstallation, resolveBunPath } from "./detect";
 import { getAppDb, getInstance, listInstances, saveInstance } from "./database";
 import { assertAbsPath, instanceDirFor, normalizeDbPath, resolveRepoRoot } from "./paths";
-import { buildNodeSpawn } from "./spawnPlan";
+import { buildNodeSpawn, type SpawnPlan } from "./spawnPlan";
+import { resolveAotInstall } from "./aotNode";
 import { writersConflict } from "./mithrilStage";
 import { deriveGerolamoSyncStatus, fetchGerolamoMetrics } from "../shared/syncStatus";
 import { resourceSnapshot } from "./resources";
@@ -214,20 +215,36 @@ export async function startNode(input: Partial<InstanceConfig>): Promise<{
       return { success: false, error: "Mithril bootstrap holds this DB — stop bootstrap first (one writer)" };
     }
 
-    const detected = await detectInstallation(config.repoPath);
-    if (!detected.ok || !detected.bunPath || !detected.repoPath) {
-      return { success: false, error: detected.error || "detect failed" };
+    const aot = resolveAotInstall(config.network);
+    let plan: SpawnPlan;
+    if (aot) {
+      // Packaged AOT sidecar: no repo or Bun needed to run the node.
+      plan = buildNodeSpawn({
+        bunPath: "",
+        repoRoot: "",
+        aotBinary: aot.binary,
+        aotConfigRoot: aot.configRoot,
+        network: config.network,
+        port: config.port,
+        dbPath: config.dbPath,
+        n2cSocket: config.n2cSocket,
+        configPath: join(config.instanceDir, "config.json"),
+      });
+    } else {
+      const detected = await detectInstallation(config.repoPath);
+      if (!detected.ok || !detected.bunPath || !detected.repoPath) {
+        return { success: false, error: detected.error || "detect failed" };
+      }
+      plan = buildNodeSpawn({
+        bunPath: detected.bunPath,
+        repoRoot: detected.repoPath,
+        network: config.network,
+        port: config.port,
+        dbPath: config.dbPath,
+        n2cSocket: config.n2cSocket,
+        configPath: join(config.instanceDir, "config.json"),
+      });
     }
-
-    const plan = buildNodeSpawn({
-      bunPath: detected.bunPath,
-      repoRoot: detected.repoPath,
-      network: config.network,
-      port: config.port,
-      dbPath: config.dbPath,
-      n2cSocket: config.n2cSocket,
-      configPath: join(config.instanceDir, "config.json"),
-    });
 
     const logPath = join(config.instanceDir, "logs", "daemon.log");
     const daemonLog = new RotatingLog(logPath);

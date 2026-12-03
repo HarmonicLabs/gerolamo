@@ -9,6 +9,10 @@ export type NodeSpawnInput = {
   n2cSocket?: string | null;
   /** Absolute path to instance config.json overlay. */
   configPath?: string | null;
+  /** Compiled Gerolamo node; when set the spawn runs it directly instead of bun + source. */
+  aotBinary?: string | null;
+  /** cwd for the AOT binary: must contain src/config/<network>/config.json. */
+  aotConfigRoot?: string | null;
 };
 
 export type SpawnPlan = {
@@ -20,11 +24,14 @@ export type SpawnPlan = {
 
 export function buildNodeSpawn(input: NodeSpawnInput): SpawnPlan {
   const dbPath = assertAbsPath(input.dbPath, "dbPath");
-  const argv = [input.bunPath, "src/index.ts", "start-gerolamo", "--network", input.network, "--port", String(input.port), "--db-path", dbPath];
+  const aot = input.aotBinary ? assertAbsPath(input.aotBinary, "aotBinary") : null;
+  const head = aot ? [aot, "start-gerolamo"] : [input.bunPath, "src/index.ts", "start-gerolamo"];
+  const argv = [...head, "--network", input.network, "--port", String(input.port), "--db-path", dbPath];
   if (input.n2cSocket) argv.push("--n2c-socket", assertAbsPath(input.n2cSocket, "n2cSocket"));
   else argv.push("--no-n2c");
   if (input.configPath) argv.push("--config", assertAbsPath(input.configPath, "configPath"));
-  return { argv, cwd: input.repoRoot, env: {} };
+  const cwd = aot ? assertAbsPath(input.aotConfigRoot ?? "", "aotConfigRoot") : input.repoRoot;
+  return { argv, cwd, env: {} };
 }
 
 export type MithrilSpawnInput = {

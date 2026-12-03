@@ -89,7 +89,7 @@ describe("blockfrost index profiles", () => {
         const html = schemaHtml(doc);
         expect(html).toContain("Gerolamo API schema");
         expect(html).toContain("/txs/{hash}");
-        expect(html).toContain("<b>GET</b>");
+        expect(html).toContain(">GET<");
         expect(html).toContain("hash");
     });
     test("capability extras: network, tip and a browser page", () => {

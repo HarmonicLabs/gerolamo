@@ -52,7 +52,9 @@ import {
     defaultTopics,
     allTopics,
     isWsTopic,
+    API_SURFACE_TOPICS,
     resolveWsTopic,
+    topicAllowedOnSurface,
     wsPublish,
     wsSubscriberCount,
     type WsClientData,
@@ -306,7 +308,7 @@ export async function startPeerBlockServer(
             const ok = srv.upgrade(req, {
                 data: {
                     id: nextClientId(),
-                    topics: apiSurface ? new Set<WsTopic>(["block", "mempool"]) : defaultTopics(),
+                    topics: apiSurface ? new Set<WsTopic>(API_SURFACE_TOPICS) : defaultTopics(),
                     surface: apiSurface ? "blockfrost" : "ops",
                 } satisfies WsClientData,
             });
@@ -570,9 +572,10 @@ export async function startPeerBlockServer(
                         network: String(network),
                         profile: String(settings().indexProfile ?? "medium"),
                         port,
-                        topics: [...allTopics()],
+                        topics: ws.data.surface === "blockfrost" ? [...API_SURFACE_TOPICS] : [...allTopics()],
                     }));
                 } catch { /* */ }
+                if (ws.data.surface === "blockfrost") return;
                 void (async () => {
                     try {
                         const body = await buildMetricsPayload(config, manager);
@@ -604,7 +607,7 @@ export async function startPeerBlockServer(
                     if (msg?.op === "subscribe" && Array.isArray(msg.topics)) {
                         for (const raw of msg.topics) {
                             const t = resolveWsTopic(raw);
-                            if (t) {
+                            if (t && topicAllowedOnSurface(ws.data.surface, t)) {
                                 ws.data.topics.add(t);
                                 try { ws.subscribe(t); } catch { /* */ }
                             }

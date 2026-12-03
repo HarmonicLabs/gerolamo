@@ -70,6 +70,13 @@ export function wsSubscriberCount(topic: WsTopic): number {
     }
 }
 
+/** The only streams the public Blockfrost WS exposes (history stays REST). */
+export const API_SURFACE_TOPICS: readonly WsTopic[] = ["tip", "block", "mempool"];
+
+export function topicAllowedOnSurface(surface: WsClientData["surface"], topic: WsTopic): boolean {
+    return surface === "blockfrost" ? API_SURFACE_TOPICS.includes(topic) : true;
+}
+
 export function defaultTopics(): Set<WsTopic> {
     return new Set<WsTopic>(["tip", "peers", "metrics"]);
 }

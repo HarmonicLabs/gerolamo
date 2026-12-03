@@ -26,7 +26,7 @@ are not chain data.
 | per-epoch stake snapshots | no | current only | recent + current | all |
 | governance history | no | current | current | full |
 | API paths served | UTxO/address/submit subset | subset + capabilities doc | ~all chain-data paths | ~all chain-data paths |
-| Extra flags | `index.keepFullChain=false` (default), `index.pruneAfterEpochs` | `index.keepFullChain=true` | `index.rewardHistory=true` | all forced on |
+| Extra flags | `index.keepFullChain=false` (default), `index.pruneAfterEpochs` | `index.keepFullChain=true` | `index.rewardHistory=true` | forced: explorer on, `ledgerKeepEpochs=10000` (no prune) |
 
 Naming: config value is `tiny`; the docs and UI label it **"tiny (Kupo mode)"** so operators
 recognise the trade-off immediately. Tiny is the only profile that prunes the chunk store, and

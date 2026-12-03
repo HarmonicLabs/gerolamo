@@ -8,8 +8,11 @@ describe("indexProfileDefaults", () => {
     test("light shares the tiny storage defaults", () => {
         expect(indexProfileDefaults("light")).toEqual({ explorerWorker: false, ledgerKeepEpochs: 4 });
     });
-    test("medium and archive keep operator flags", () => {
-        for (const p of ["medium", "archive"]) expect(indexProfileDefaults(p)).toEqual({});
+    test("archive never prunes report history", () => {
+        expect(indexProfileDefaults("archive")).toEqual({ ledgerKeepEpochs: 10_000 });
+    });
+    test("medium keeps operator flags", () => {
+        expect(indexProfileDefaults("medium")).toEqual({});
     });
     test("unknown profile is a no-op (settings validation owns the error)", () => {
         expect(indexProfileDefaults("nope")).toEqual({});

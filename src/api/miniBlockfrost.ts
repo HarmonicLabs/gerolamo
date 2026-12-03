@@ -76,7 +76,9 @@ export async function handleMiniBlockfrost(req: Request, url: URL, ctx: MiniBfCo
         // Behind the reverse proxy the request is plain HTTP; honour the forwarded scheme for links.
         const fwdProto = (req.headers.get("x-forwarded-proto") ?? "").split(",")[0]!.trim().toLowerCase();
         const proto = fwdProto === "https" || fwdProto === "http" ? fwdProto : url.protocol.replace(":", "");
-        const publicBase = `${proto}://${url.host}`;
+        const rawPrefix = (req.headers.get("x-forwarded-prefix") ?? "").split(",")[0]!.trim();
+        const prefix = rawPrefix.startsWith("/") ? rawPrefix.replace(/\/+$/, "") : "";
+        const publicBase = `${proto}://${url.host}${prefix}`;
         const [slotRaw, heightRaw] = await Promise.all([getMaxSlot(), getMaxBlockNo()]);
         const tipSlot = Number(slotRaw ?? 0);
         const doc = capabilityDocument(profile, paths, `${publicBase}/api/v0`, {

@@ -52,6 +52,7 @@ import {
     defaultTopics,
     allTopics,
     isWsTopic,
+    resolveWsTopic,
     wsPublish,
     wsSubscriberCount,
     type WsClientData,
@@ -299,12 +300,14 @@ export async function startPeerBlockServer(
             if (r) return r;
         }
 
-        // Bun WebSocket upgrade — ops stream (tip/peers/metrics)
-        if (url.pathname === "/ws/stats" || url.pathname === "/ws") {
+        // Bun WebSocket upgrade — ops stream (/ws/stats) and the Blockfrost live surface (/api/ws).
+        if (url.pathname === "/ws/stats" || url.pathname === "/ws" || url.pathname === "/api/ws") {
+            const apiSurface = url.pathname === "/api/ws";
             const ok = srv.upgrade(req, {
                 data: {
                     id: nextClientId(),
-                    topics: defaultTopics(),
+                    topics: apiSurface ? new Set<WsTopic>(["block", "mempool"]) : defaultTopics(),
+                    surface: apiSurface ? "blockfrost" : "ops",
                 } satisfies WsClientData,
             });
             if (!ok) {
@@ -563,7 +566,9 @@ export async function startPeerBlockServer(
                     ws.send(JSON.stringify({
                         v: 1,
                         type: "hello",
+                        surface: ws.data.surface ?? "ops",
                         network: String(network),
+                        profile: String(settings().indexProfile ?? "medium"),
                         port,
                         topics: [...allTopics()],
                     }));
@@ -597,8 +602,9 @@ export async function startPeerBlockServer(
                         return;
                     }
                     if (msg?.op === "subscribe" && Array.isArray(msg.topics)) {
-                        for (const t of msg.topics) {
-                            if (isWsTopic(t)) {
+                        for (const raw of msg.topics) {
+                            const t = resolveWsTopic(raw);
+                            if (t) {
                                 ws.data.topics.add(t);
                                 try { ws.subscribe(t); } catch { /* */ }
                             }
@@ -606,8 +612,9 @@ export async function startPeerBlockServer(
                         return;
                     }
                     if (msg?.op === "unsubscribe" && Array.isArray(msg.topics)) {
-                        for (const t of msg.topics) {
-                            if (isWsTopic(t)) {
+                        for (const raw of msg.topics) {
+                            const t = resolveWsTopic(raw);
+                            if (t) {
                                 ws.data.topics.delete(t);
                                 try { ws.unsubscribe(t); } catch { /* */ }
                             }

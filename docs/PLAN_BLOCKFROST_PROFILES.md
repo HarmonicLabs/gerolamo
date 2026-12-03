@@ -64,6 +64,21 @@ dominates the footprint and bounds how small tiny can get on a snapshot-derived 
 25–40 GB promise and avoids the 74 GB preprod explorer index; `medium`/`archive` keep
 `indexedHistory: true`. Feature split implemented in slice 07.
 
+## Live surface: Blockfrost WS and tx submit (2026-12-03)
+
+- **REST submit**: `POST /api/v0/tx/submit` (Blockfrost shape) is part of every profile; nginx gives it
+  its own stricter bucket (5 r/s, burst 10) because it is the expensive path.
+- **Blockfrost WS**: `wss://<host>/api/ws` (public: `/preprod/ws` → API port 3050). JSON text frames:
+  hello `{v,type:"hello",surface:"blockfrost",network,profile,topics}`; subscribe
+  `{"op":"subscribe","topics":["blocks","mempool"]}` (aliases: blocks/confirmed_block→block,
+  mempool_txs→mempool, tips→tip); events are the same `{v,type,data,ts}` frames the ops hub publishes.
+  Only the streams that make sense over WS are exposed: confirmed blocks and mempool snapshots
+  (history and address queries stay REST).
+- **Isolation**: the N2N-over-WebSocket surface used by Gerolamino (`/ws-n2n`, `/n2n`,
+  `/webrtc-n2n`, `/relay` → relay :3014) is a different upstream, path and nginx zone from the
+  Blockfrost WS (API :3050). Blockfrost REST has its own 50 r/s + 20 conn/IP zone; N2N keeps
+  8 conns/IP and 10 r/s. A WS flood on either cannot consume the other's quota.
+
 ## Architecture
 
 - One binary, one `/api/v0/*` router. `indexProfile: "tiny" | "light" | "medium" | "archive"` in

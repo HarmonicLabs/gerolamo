@@ -106,3 +106,5 @@ with `--set key.path=value`. Secrets have no plain flag: put them in config.json
 
 
 | `--index-profile <tiny\|light\|medium\|archive>` | `indexProfile` | `"medium"` | Blockfrost index depth: tiny (Kupo mode), light, medium, archive | - |
+| `--index-keep-full-chain` / `--no-index-keep-full-chain` | `index.keepFullChain` | `true` | Keep the full chain block store (false enables pruning; tiny forces false) | - |
+| `--index-prune-after-epochs <n>` | `index.pruneAfterEpochs` | `2` | Epochs of chunk-store history kept when pruning | - |

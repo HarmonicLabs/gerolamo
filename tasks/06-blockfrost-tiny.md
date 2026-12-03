@@ -3,9 +3,9 @@
 > One slice = one branch = one PR. Derived from the `task-kickoff-brief` format: restate, infer, bound.
 > If you cannot fill `Acceptance` and `Files`, this is not a slice yet — it is an idea.
 
-**Status:** ready
+**Status:** claimed
 **Size:** M
-**Depends on:** `After #NN` or `none`
+**Depends on:** `After #05` (PR #11: indexProfile setting)
 
 ## Task
 
@@ -46,6 +46,14 @@ acceptance criterion is actually checked. Leave empty if the repo recipe already
 - Not loading `<near-miss skill>`: why not
 
 ## Decisions for the human
+
+Measured preprod tiny (2026-12-03): **7.6 GB** — chunks pruned 20 GB → 650 MB (6,464 chunks /
+5,440,509 blocks below slot 139,622,400), ledger 6.9 GB (26,201 history keys pruned below epoch
+325; LMDB file does not shrink). Explorer is off and ledgerKeepEpochs=4 via tiny defaults.
+PR #13 carries the implementation. Target range revised to 3–9 GB preprod.
+
+
+Primitive shipped separately as PR #12 (`pruneBefore`); the profile wiring (tiny forces pruning, `index.pruneAfterEpochs` cutoff) is the remaining work and is blocked until #11 merges.
 
 Retention window: propose 2 epochs (rollback safety) + current epoch, chunks outside deleted. LMDB ledger diffs already keep `ledgerKeepEpochs` (default 30) — tiny should lower it to 4. Confirm the window before pruning code lands.
 

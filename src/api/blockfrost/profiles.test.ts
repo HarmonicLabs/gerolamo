@@ -17,24 +17,26 @@ describe("blockfrost index profiles", () => {
     });
 
     test("features follow the plan decisions", () => {
-        expect(featuresFor("tiny")).toEqual({ fullChain: false, txHistory: false, rewardHistory: false, governanceHistory: false });
-        expect(featuresFor("light")).toEqual({ fullChain: true, txHistory: true, rewardHistory: false, governanceHistory: true });
+        expect(featuresFor("tiny")).toEqual({ fullChain: false, txByHash: false, indexedHistory: false, rewardHistory: false, governanceHistory: false });
+        expect(featuresFor("light")).toEqual({ fullChain: true, txByHash: true, indexedHistory: false, rewardHistory: false, governanceHistory: true });
         expect(featuresFor("medium").rewardHistory).toBe(true);
         expect(featuresFor("archive")).toEqual(featuresFor("medium"));
     });
 
     test("tiny masks governance and tx history, keeps UTxO/address/submit", () => {
         expect(maskedReason("/governance/proposals", "tiny")).toContain("governanceHistory");
-        expect(maskedReason("/txs/abc", "tiny")).toContain("txHistory");
-        expect(maskedReason("/addresses/addr1/transactions", "tiny")).toContain("txHistory");
+        expect(maskedReason("/txs/abc", "tiny")).toContain("txByHash");
+        expect(maskedReason("/addresses/addr1/transactions", "tiny")).toContain("indexedHistory");
         expect(maskedReason("/addresses/addr1/utxos", "tiny")).toBeNull();
         expect(maskedReason("/tx/submit", "tiny")).toBeNull();
         expect(maskedReason("/blocks/latest", "tiny")).toBeNull();
     });
 
-    test("light keeps tx history but masks reward history", () => {
+    test("light keeps tx-by-hash but masks indexed history and rewards", () => {
         expect(maskedReason("/txs/abc", "light")).toBeNull();
         expect(maskedReason("/governance/dreps", "light")).toBeNull();
+        expect(maskedReason("/addresses/addr1/transactions", "light")).toContain("indexedHistory");
+        expect(maskedReason("/assets/policy.asset/history", "light")).toContain("indexedHistory");
         expect(maskedReason("/accounts/stake1/rewards", "light")).toContain("rewardHistory");
         expect(maskedReason("/accounts/stake1/history", "light")).toContain("rewardHistory");
     });

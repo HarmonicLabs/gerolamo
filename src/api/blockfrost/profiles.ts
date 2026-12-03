@@ -15,8 +15,10 @@ export const DEFAULT_INDEX_PROFILE: IndexProfile = "medium";
 export interface ProfileFeatures {
     /** Full chain block store kept (false = tiny prunes to a window). */
     fullChain: boolean;
-    /** tx-by-hash / block->txs / address transactions / asset history are answerable. */
-    txHistory: boolean;
+    /** tx-by-hash on demand from the block store (no extra index). */
+    txByHash: boolean;
+    /** indexed history: address transactions, asset history, metadata lookup. */
+    indexedHistory: boolean;
     /** per-account reward history and reward-related aggregates. */
     rewardHistory: boolean;
     /** historical governance endpoints (current state is always served). */
@@ -26,22 +28,22 @@ export interface ProfileFeatures {
 export function featuresFor(profile: IndexProfile): ProfileFeatures {
     switch (profile) {
         case "tiny":
-            return { fullChain: false, txHistory: false, rewardHistory: false, governanceHistory: false };
+            return { fullChain: false, txByHash: false, indexedHistory: false, rewardHistory: false, governanceHistory: false };
         case "light":
-            return { fullChain: true, txHistory: true, rewardHistory: false, governanceHistory: true };
+            return { fullChain: true, txByHash: true, indexedHistory: false, rewardHistory: false, governanceHistory: true };
         case "medium":
         case "archive":
-            return { fullChain: true, txHistory: true, rewardHistory: true, governanceHistory: true };
+            return { fullChain: true, txByHash: true, indexedHistory: true, rewardHistory: true, governanceHistory: true };
     }
 }
 
 const HISTORY_RULES: Array<{ re: RegExp; feature: Exclude<keyof ProfileFeatures, "fullChain"> }> = [
     { re: /^\/governance(\/|$)/, feature: "governanceHistory" },
-    { re: /^\/txs(\/|$)/, feature: "txHistory" },
-    { re: /^\/addresses\/[^/]+\/transactions(\/|$)/, feature: "txHistory" },
-    { re: /^\/assets\/[^/]+\/(history|transactions)(\/|$)/, feature: "txHistory" },
+    { re: /^\/txs(\/|$)/, feature: "txByHash" },
+    { re: /^\/addresses\/[^/]+\/transactions(\/|$)/, feature: "indexedHistory" },
+    { re: /^\/assets\/[^/]+\/(history|transactions)(\/|$)/, feature: "indexedHistory" },
     { re: /^\/accounts\/[^/]+\/(history|rewards)(\/|$)/, feature: "rewardHistory" },
-    { re: /^\/metadata(\/|$)/, feature: "txHistory" },
+    { re: /^\/metadata(\/|$)/, feature: "indexedHistory" },
 ];
 
 /** Reason this path is not served by the profile, or null when it is served. */

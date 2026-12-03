@@ -20,7 +20,7 @@ are not chain data.
 |---|---|---|---|---|
 | chain block store | **pruned window** (Kupo-class) | **full** (decision) | full | full |
 | UTxO + address index | yes | yes | yes | yes |
-| block/tx history | recent only | recent window | full | full |
+| block/tx history | recent only | **tx-by-hash on demand**, no indexed history | full | full |
 | asset / pool / epoch endpoints | current only | latest + current | full current-state | full historical |
 | reward history | no | no | **yes** (decision) | yes |
 | per-epoch stake snapshots | no | current only | recent + current | all |
@@ -39,8 +39,8 @@ an explicit config flag so operators can trade disk for history later.
 
 | Profile | Mainnet disk | Mainnet RAM | CPU | Preprod disk | Preprod RAM | Sync |
 |---|---|---|---|---|---|---|
-| tiny (Kupo mode) | 25–45 GB (pruned chain window + UTxO) | 4 GB | 2 | 3–6 GB | 2 GB | minutes (Mithril) |
-| light | 270–330 GB (chain ~240 GB + UTxO/address index) | 6–8 GB | 2–4 | 25–40 GB | 4 GB | minutes (Mithril) + index |
+| tiny (Kupo mode) | 25–45 GB (pruned chain window + UTxO) | 4 GB | 2 | **7.6 GB measured** (0.65 chunks + 6.9 ledger) | 2 GB | minutes (Mithril) |
+| light | 270–300 GB (full chain + UTxO; no explorer index) | 6–8 GB | 2–4 | **~27 GB est.** (20 GB chain + 6.9 GB ledger) | 4 GB | minutes (Mithril) |
 | medium | 450–600 GB (chain + tx/block + reward history) | 16 GB | 4–8 | 100–130 GB | 8–12 GB | hours (Mithril + backfill) |
 | archive | 700 GB–1 TB (db-sync-class depth) | 32–64 GB | 8+ | 130–170 GB | 12–16 GB | 1–3 days or snapshot + backfill |
 
@@ -48,6 +48,21 @@ Basis: Kupo README (220 GB unpruned / 12 GB pruned), db-sync README (mainnet Pos
 node 203 GB, ledger 10 GB, 64 GB RAM, 700 GB SSD), Mithril snapshot sizes (mainnet ~237 GB,
 preprod ~20 GB), measured preprod `explorer.db` 74 GB. Mainnet Gerolamo numbers are extrapolated,
 not yet measured — the plan's first archive measurement must replace them.
+
+## Measured tiny run (preprod, 2026-12-03)
+
+A copy of the preprod relay store (20 GB chunks + 6.9 GB LMDB ledger) started with
+`indexProfile: tiny` pruned **6,464 chunks / 5,440,509 blocks below slot 139,622,400** and
+**26,201 ledger history keys below epoch 325**, leaving **7.6 GB total**: 650 MB of chunks,
+6.9 GB LMDB ledger, 868 KB SQLite. LMDB does not shrink its file on delete, so the ledger
+dominates the footprint and bounds how small tiny can get on a snapshot-derived store.
+
+## Light decision (2026-12-03)
+
+`light` serves **tx-by-hash on demand** from the full block store and masks **indexed** history
+(address transactions, asset history, metadata lookup) plus reward history. That keeps the
+25–40 GB promise and avoids the 74 GB preprod explorer index; `medium`/`archive` keep
+`indexedHistory: true`. Feature split implemented in slice 07.
 
 ## Architecture
 

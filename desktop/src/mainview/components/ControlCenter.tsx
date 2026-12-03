@@ -8,6 +8,8 @@ import type { MempoolSnapshot } from "../../shared/types";
 import { TimeSeries } from "./ui/TimeSeries";
 import { DEFAULT_NODE_SETTINGS, type NodeSettings } from "../../shared/nodeSettings";
 import { NodeConfigForm } from "./NodeConfigForm";
+import { FirstRunWizard } from "./FirstRunWizard";
+import type { FirstRunNetwork } from "../../shared/firstRun";
 import { cn } from "../lib/cn";
 import { Badge } from "./ui/Badge";
 import { ProgressBar } from "./ui/ProgressBar";
@@ -61,6 +63,9 @@ const ControlCenter: Component = () => {
   const [errorMsg, setErrorMsg] = createSignal("");
   const [docsHtml, setDocsHtml] = createSignal("");
   const [confirm, setConfirm] = createSignal<"db" | "snap" | null>(null);
+  const [wizardDismissed, setWizardDismissed] = createSignal(false);
+  const [nodesLoaded, setNodesLoaded] = createSignal(false);
+  const [hasInstances, setHasInstances] = createSignal(false);
   const [attachPort, setAttachPort] = createSignal(3035);
   /** Mithril bootstrap process alive → it owns the DB (one writer). */
   const bootAlive = () => !!boot()?.processAlive;
@@ -335,6 +340,8 @@ const ControlCenter: Component = () => {
           nodes.find((n) => n.runState === "running") ??
           nodes.filter((n) => n.network === network())[0] ??
           nodes[0];
+        setHasInstances(nodes.length > 0);
+        setNodesLoaded(true);
         if (!target) return;
         await loadInstance(target);
       } catch (e) {
@@ -468,6 +475,15 @@ const ControlCenter: Component = () => {
     } finally {
       setBusy(false);
     }
+  };
+
+  /** First launch: network card → same Start path, then the wizard yields to the app. */
+  const handleFirstRun = async (net: FirstRunNetwork) => {
+    setErrorMsg("");
+    setWizardDismissed(false);
+    setNetwork(net);
+    await handleStart();
+    if (activeConfig()) setHasInstances(true);
   };
 
   /** Follow a supervisor-run node over its HTTP port (never spawned or stopped by the app). */
@@ -1447,6 +1463,18 @@ const ControlCenter: Component = () => {
           </div>
         </main>
       </div>
+
+      <Show when={nodesLoaded() && !hasInstances() && !wizardDismissed()}>
+        <FirstRunWizard
+          busy={busy()}
+          error={errorMsg()}
+          onStart={(net) => void handleFirstRun(net)}
+          onAdvanced={() => {
+            setWizardDismissed(true);
+            go("node");
+          }}
+        />
+      </Show>
 
       <Show when={confirm() === "db"}>
         <ConfirmDialog

@@ -44,6 +44,8 @@ declared, exposed and testable first.
 
 ## Decisions for the human
 
+PR #11 merged (`8d5d968`). Phase 1 shipped.
+
 PR #11 merged (`8d5d968`). Phase 1 shipped: profile settings, capability root, masked-path 400s.
 
 PR #11 open (gate digest `228b57a04b4409b7`); operator merges. Phase 1 only: no storage gating yet.

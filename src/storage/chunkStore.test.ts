@@ -66,6 +66,30 @@ describe.skipIf(!existsSync(`${SRC}/28000.primary`))("ChunkStore against the pre
         expect(existsSync(join(dir, "gerolamo", "hash-index.bin"))).toBe(true);
     });
 
+    test("pruneBefore drops chunks below the window and rebuilds the hash index", async () => {
+        const src = await ChunkStore.open(SRC, { chunkSlots: CHUNK_SLOTS, readOnly: true });
+        const dir = await scratch();
+        const store = await ChunkStore.open(dir, { chunkSlots: CHUNK_SLOTS, hashIndexPath: join(dir, "gerolamo", "hash-index.bin") });
+        const all: NonNullable<Awaited<ReturnType<typeof src.blockAt>>>[] = [];
+        for await (const b of src.iterate(1000 * CHUNK_SLOTS, 1002 * CHUNK_SLOTS - 1)) all.push(b!);
+        expect(all.some((b) => b.chunkNo === 1000)).toBe(true);
+        expect(all.some((b) => b.chunkNo === 1001)).toBe(true);
+        for (const b of all) await store.append({ slot: b.slot, hash: b.hash, bytes: b.bytes });
+        const old = all.find((b) => b.chunkNo === 1000)!;
+        const keep = all.find((b) => b.chunkNo === 1001)!;
+        const res = await store.pruneBefore(1001 * CHUNK_SLOTS);
+        expect(res.chunks).toBe(1);
+        expect(existsSync(`${dir}/01000.chunk`)).toBe(false);
+        expect(existsSync(`${dir}/01001.chunk`)).toBe(true);
+        expect(await store.blockAt(old.slot)).toBeNull();
+        expect(await store.blockByHash(old.hash)).toBeNull();
+        expect((await store.blockAt(keep.slot))!.hash).toEqual(keep.hash);
+        expect(await store.blockByHash(keep.hash)).not.toBeNull();
+        const again = await ChunkStore.open(dir, { chunkSlots: CHUNK_SLOTS, hashIndexPath: join(dir, "gerolamo", "hash-index.bin") });
+        expect(again.chunks()[0]).toBe(1001);
+        expect((await again.blockAt(keep.slot))!.hash).toEqual(keep.hash);
+    });
+
     test("recovers from a torn write: trailing block bytes without index, half a secondary entry", async () => {
         const src = await ChunkStore.open(SRC, { chunkSlots: CHUNK_SLOTS, readOnly: true });
         const dir = await scratch();

@@ -269,6 +269,15 @@ export function checkBadCollateralAndRefInputs(sink: RuleSink, body: any, era: n
 const cborHeadSize = (n: bigint | number): number => { const v = BigInt(n); return v < 24n ? 1 : v < 256n ? 2 : v < 65536n ? 3 : v < 4294967296n ? 5 : 9; };
 
 /**
+ * Header size of a ledger map in `serialize (pvMajor protVer)`: cardano-ledger writes maps with
+ * more than 23 entries as **indefinite-length** (0xbf … 0xff = 2 header bytes), not as a definite
+ * header (3 bytes for 24..255, 4 for 256+). The wire encoder and the size measure differ exactly
+ * here; preprod block 884ec6b9… (slot 43,488,253) carries a 500-asset map as definite (5001 raw
+ * bytes) while the ledger measures 5000 and accepts it at maxValSize 5000.
+ */
+const ledgerMapHeadSize = (n: number): number => (n > 23 ? 2 : cborHeadSize(n));
+
+/**
  * Byte length of the ledger's own encoding of a Mary value (`serialize (pvMajor pv) v`):
  * a bare coin when there are no assets, else `[coin, {policy: {name: qty}}]`. Map order
  * does not change the size; zero quantities are never part of a decoded value.
@@ -285,9 +294,9 @@ export function serializedValueSize(units: UnitMap): number {
     }
     const coinSize = cborHeadSize(coin < 0n ? -coin - 1n : coin);
     if (policies.size === 0) return coinSize;
-    let size = 1 + coinSize + cborHeadSize(policies.size);
+    let size = 1 + coinSize + ledgerMapHeadSize(policies.size);
     for (const assets of policies.values()) {
-        size += 2 + 28 + cborHeadSize(assets.length);
+        size += 2 + 28 + ledgerMapHeadSize(assets.length);
         for (const a of assets) size += cborHeadSize(a.nameLen) + a.nameLen + cborHeadSize(a.q < 0n ? -a.q - 1n : a.q);
     }
     return size;
@@ -298,13 +307,7 @@ export function checkOutputsTooBig(sink: RuleSink, era: number, maxValSize: numb
     if (era < 5 || maxValSize == null) return;
     for (const v of values) {
         const size = serializedValueSize(v.units);
-        // The from-genesis preprod replay halted at slot 43,488,253 (block 884ec6b9…, epoch 104)
-        // on a 5001-byte value with maxValSize 5000. The block is canonical and the ledger
-        // accepted it, so cardano-ledger's versioned `serialize (pvMajor protVer)` yields one
-        // byte less than our formula for this value. Keep a 1-byte overshoot as a report until
-        // the encoding difference is reconciled; anything larger still fails strict validation.
-        if (size > maxValSize + 1) sink.failures.push(`OutputTooBigUTxO: ${v.label} value is ${size} B > maxValSize ${maxValSize}`);
-        else if (size > maxValSize) sink.reports.push(`OutputTooBigUTxO: ${v.label} value is ${size} B > maxValSize ${maxValSize} (1 B over: chain-accepted at preprod slot 43,488,253)`);
+        if (size > maxValSize) sink.failures.push(`OutputTooBigUTxO: ${v.label} value is ${size} B > maxValSize ${maxValSize}`);
     }
 }
 

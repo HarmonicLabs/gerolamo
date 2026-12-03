@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { MultiEraBlock } from "@harmoniclabs/cardano-ledger-ts";
+import { unitsOf } from "./value";
 import { Cbor, CborArray, CborBytes, CborMap, CborTag, CborText, CborUInt } from "@harmoniclabs/cbor";
 import { blake2b_256 } from "@harmoniclabs/crypto";
 import { toHex } from "@harmoniclabs/uint8array-utils";
@@ -125,19 +129,27 @@ describe("outputs (bugs 177, 178)", () => {
         const s = newSink();
         checkOutputsTooBig(s, 7, 5000, [{ label: "output 0", units: big }]);
         expect(s.failures[0]).toStartWith("OutputTooBigUTxO");
-        // 1-byte overshoot is a report (preprod slot 43,488,253); 2 bytes still fail.
-        const edge = new Map<string, bigint>([["lovelace", 1_000_000n], ["cc".repeat(28) + "aa", 1n]]);
-        const edgeSize = serializedValueSize(edge);
-        const oneOver = newSink();
-        checkOutputsTooBig(oneOver, 7, edgeSize - 1, [{ label: "output 0", units: edge }]);
-        expect(oneOver.failures).toEqual([]);
-        expect(oneOver.reports[0]).toStartWith("OutputTooBigUTxO");
-        const twoOver = newSink();
-        checkOutputsTooBig(twoOver, 7, edgeSize - 2, [{ label: "output 0", units: edge }]);
-        expect(twoOver.failures[0]).toStartWith("OutputTooBigUTxO");
+        // cardano-ledger measures maps with more than 23 entries as indefinite-length maps
+        // (2 header bytes), not definite headers; a 300-asset map is the boundary case.
+        const many = new Map<string, bigint>([["lovelace", 1_000_000n]]);
+        for (let i = 0; i < 300; i++) many.set("cc".repeat(28) + i.toString(16).padStart(8, "0"), 1n);
+        // 1 array + 5 coin + 1 policy map + (2 policy key head + 28 key + 2 asset map) + 300*(1+4+1)
+        expect(serializedValueSize(many)).toBe(1 + 5 + 1 + (2 + 28 + 2) + 300 * 6);
+        const strict = newSink();
+        checkOutputsTooBig(strict, 7, serializedValueSize(many) - 1, [{ label: "output 0", units: many }]);
+        expect(strict.failures[0]).toStartWith("OutputTooBigUTxO");
         const pre = newSink();
         checkOutputsTooBig(pre, 4, 5000, [{ label: "output 0", units: big }]);
         expect(pre.failures).toEqual([]);
+    });
+    test("preprod block 884ec6b9…: the ledger-measured value is 5000 and passes at maxValSize 5000", () => {
+        const hex = readFileSync(join(import.meta.dir, "../__fixtures__/preprod-block-43488253.hex"), "utf8").trim();
+        const blk: any = (MultiEraBlock.fromCbor(new Uint8Array(Buffer.from(hex, "hex"))) as any).block;
+        const units = unitsOf(blk.transactionBodies[0].outputs[0].value);
+        expect(serializedValueSize(units)).toBe(5000);
+        const sink = newSink();
+        checkOutputsTooBig(sink, 6, 5000, [{ label: "output 0", units }]);
+        expect(sink.failures).toEqual([]);
     });
     test("bootstrap address attributes: derivation-path payload + unknown attributes, magic excluded", () => {
         const byron = (attrs: CborMap) => {

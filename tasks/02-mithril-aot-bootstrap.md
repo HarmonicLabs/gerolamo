@@ -3,7 +3,7 @@
 > One slice = one branch = one PR. Derived from the `task-kickoff-brief` format: restate, infer, bound.
 > If you cannot fill `Acceptance` and `Files`, this is not a slice yet — it is an idea.
 
-**Status:** claimed
+**Status:** done
 **Size:** S
 **Depends on:** none
 
@@ -39,6 +39,8 @@ The desktop app already starts the node through the AOT sidecar; Mithril bootstr
 - Not loading `bun-aot-compilation`: build recipe already proven
 
 ## Decisions for the human
+
+PR #9 merged (`0923ca0`).
 
 PR #9 open (gate digest `ca9be9df35d62ad7`); operator merges. Packaged-app hydration remains a manual smoke.
 

@@ -3,7 +3,7 @@
 > One slice = one branch = one PR. Derived from the `task-kickoff-brief` format: restate, infer, bound.
 > If you cannot fill `Acceptance` and `Files`, this is not a slice yet — it is an idea.
 
-**Status:** ready
+**Status:** claimed
 **Size:** M
 **Depends on:** none
 
@@ -40,7 +40,7 @@ Finish the from-genesis preprod replay running on the AOT binary (ports 3036/301
 
 ## Decisions for the human
 
-The soak is multi-day and lives on .173; the operator owns restarts and cleanup.
+The soak is multi-day and lives on .173; the operator owns restarts and cleanup. Current run: AOT binary, ports 3036/3018, `halted: None`, tip 44.68M slot (epoch 107) at the last check — it must reach the live preprod tip (epoch 329) before this slice can produce its report.
 
 ---
 

@@ -3,7 +3,7 @@
 > One slice = one branch = one PR. Derived from the `task-kickoff-brief` format: restate, infer, bound.
 > If you cannot fill `Acceptance` and `Files`, this is not a slice yet — it is an idea.
 
-**Status:** ready
+**Status:** claimed
 **Size:** S
 **Depends on:** none
 
@@ -40,7 +40,7 @@ The desktop app already starts the node through the AOT sidecar; Mithril bootstr
 
 ## Decisions for the human
 
-None open; the spawn shape mirrors the node sidecar.
+PR #9 open (gate digest `ca9be9df35d62ad7`); operator merges. Packaged-app hydration remains a manual smoke.
 
 ---
 

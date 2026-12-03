@@ -3,7 +3,7 @@
 > One slice = one branch = one PR. Derived from the `task-kickoff-brief` format: restate, infer, bound.
 > If you cannot fill `Acceptance` and `Files`, this is not a slice yet — it is an idea.
 
-**Status:** ready
+**Status:** claimed
 **Size:** M
 **Depends on:** none
 
@@ -40,7 +40,7 @@ A first-time mac/windows user opens the app and sees one path: pick a network (p
 
 ## Decisions for the human
 
-Bootstrap default for first run: Mithril (fast) or genesis (slow, full validation)? Recommend Mithril with a one-line explanation in the UI.
+PR #10 open (gate digest `06805c903ba6507a`); operator merges. Criterion 3 (human screen check on Linux) is still open — needs a real window launch. Bootstrap default for first run: Mithril (fast) or genesis (slow, full validation)?
 
 ---
 

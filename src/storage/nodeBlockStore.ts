@@ -19,6 +19,7 @@ import { ChunkRelayChainStore } from "../network/n2n/ChunkRelayChainStore";
 import { chainConnects, persistSelectedTipTo, setSelectedTipHash } from "./blockReads";
 import { existsSync } from "node:fs";
 import type { RelayChainStore } from "../network/n2n/RelayChainStore";
+import { epochForSlot, firstSlotOfEpoch, normalizeEpochNetwork, type EpochNetwork } from "../utils/epochFromSlotCalculations";
 
 const log = logger.child("blockstore");
 
@@ -53,6 +54,27 @@ export function resolveBlockStoreDir(config: NodeBlockStoreConfig): string | nul
     return join(dirname(config.dbPath), "db");
 }
 
+/**
+ * First slot to keep when the chunk store is pruned, or null when nothing should be pruned.
+ * tiny always prunes (Kupo mode); other profiles prune only with index.keepFullChain=false.
+ * Keeps `pruneEpochs` whole epochs below the tip's epoch, so rollback stays inside the window.
+ */
+export function chunkPruneCutoff(opts: {
+    profile: string;
+    keepFullChain: boolean;
+    pruneEpochs: number;
+    tipSlot: number;
+    network: EpochNetwork;
+}): number | null {
+    const prunes = opts.profile === "tiny" || !opts.keepFullChain;
+    if (!prunes) return null;
+    const keep = Math.max(1, Math.trunc(opts.pruneEpochs));
+    const epoch = Number(epochForSlot(opts.tipSlot, opts.network));
+    const firstKept = epoch - keep;
+    if (firstKept <= 0) return null;
+    return Number(firstSlotOfEpoch(firstKept, opts.network));
+}
+
 /** Open (or create) the node's block store; null when disabled or unconfigured. */
 export async function openNodeBlockStore(config: NodeBlockStoreConfig, k: number): Promise<BlockStore | null> {
     const dir = resolveBlockStoreDir(config);
@@ -61,6 +83,20 @@ export async function openNodeBlockStore(config: NodeBlockStoreConfig, k: number
     const store = await BlockStore.open(dir, { k });
     const imm = await store.immutableTip();
     log.info(`Block store ${dir}: ${store.chunks.chunks().length} chunk(s), immutable tip ${imm ? `slot ${imm.slot}` : "none"}, ${store.volatile.size} volatile block(s) (${((performance.now() - t0) / 1000).toFixed(1)} s)`);
+    const tip = imm ? { slot: imm.slot } : null;
+    const cutoff = tip
+        ? chunkPruneCutoff({
+              profile: String(settings().indexProfile ?? "medium"),
+              keepFullChain: settings().indexKeepFullChain !== false,
+              pruneEpochs: Number(settings().indexPruneAfterEpochs ?? 2),
+              tipSlot: tip.slot,
+              network: normalizeEpochNetwork(settings().network),
+          })
+        : null;
+    if (cutoff != null && cutoff <= tip!.slot) {
+        const res = await store.chunks.pruneBefore(cutoff);
+        if (res.chunks > 0) log.info(`Block store pruned below slot ${cutoff} (index profile: ${settings().indexProfile}): ${res.chunks} chunk(s), ${res.blocks} block(s) removed`);
+    }
     return store;
 }
 

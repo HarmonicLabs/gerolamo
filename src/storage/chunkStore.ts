@@ -510,6 +510,38 @@ export class ChunkStore {
         return removed;
     }
 
+    /**
+     * Drop every chunk strictly below the chunk that holds `slot` (the first slot to keep).
+     * The chunk holding `slot` and everything after it stay byte-for-byte untouched. The
+     * hash index is append-only, so the record file is rewritten from the kept secondary
+     * indices (no block bytes read). Tiny index profile uses this to stay Kupo-sized.
+     */
+    async pruneBefore(slot: number): Promise<{ chunks: number; blocks: number }> {
+        if (this.readOnly) throw new Error("pruneBefore: store opened read-only");
+        const firstKeep = chunkNoOf(slot, this.chunkSlots);
+        const last = this.chunkNos[this.chunkNos.length - 1];
+        if (last == null) return { chunks: 0, blocks: 0 };
+        if (firstKeep > last) throw new RangeError(`pruneBefore: cutoff slot ${slot} is beyond the chunk store tip`);
+        const { unlink } = await import("node:fs/promises");
+        let chunks = 0, blocks = 0;
+        for (const n of [...this.chunkNos]) {
+            if (n >= firstKeep) continue;
+            const idx = await this.index(n);
+            blocks += idx?.entries.length ?? 0;
+            for (const ext of ["chunk", "primary", "secondary"] as const) await unlink(this.path(n, ext)).catch(() => {});
+            this.cache.delete(n);
+            chunks++;
+        }
+        this.chunkNos = this.chunkNos.filter((n) => n >= firstKeep);
+        if (this.tail && this.tail.chunkNo < firstKeep) this.tail = null;
+        if (this.hashIndexPath !== false) {
+            await unlink(this.hashIndexPath).catch(() => {});
+            this.hashIndex = null;
+            await this.openHashIndex();
+        }
+        return { chunks, blocks };
+    }
+
     /** Finalise the open chunk when the store is closed at a chunk boundary (optional). */
     async close(): Promise<void> {
         /* files are synced per append; nothing to flush */

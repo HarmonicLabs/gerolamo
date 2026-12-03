@@ -37,7 +37,7 @@ import { getBlockProducer } from "../pool/startBlockProducer";
 import { resolveNodeRole } from "./nodeRole";
 import { ignoredValidationKeys, resolveValidationPolicy } from "../consensus/validationPolicy";
 import { getBuildInfo } from "../utils/buildInfo";
-import { SETTINGS, ignoredEnvironment, initSettings, resolveSettings, setPath, settings } from "../config/settings";
+import { SETTINGS, ignoredEnvironment, indexProfileDefaults, initSettings, resolveSettings, setPath, settings } from "../config/settings";
 
 async function runSnapShotPopulation(config: GerolamoConfig) {
     console.log(
@@ -130,6 +130,8 @@ export async function loadConfig(flags: Record<string, unknown> = {}): Promise<G
 
     const { settings: s, sources, config: merged } = resolveSettings({ ...flags, network }, configData);
     initSettings(s, sources);
+    // tiny (Kupo mode) forces its storage defaults: no explorer index, short report history.
+    Object.assign(settings(), indexProfileDefaults(String(settings().indexProfile ?? "medium")));
     configData = merged;
     // a flag beats config.json: write flag values into the config object the rest of the node reads (ledgerStore, relayStore, ...)
     for (const [id, def] of Object.entries(SETTINGS)) {

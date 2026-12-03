@@ -39,7 +39,7 @@ an explicit config flag so operators can trade disk for history later.
 
 | Profile | Mainnet disk | Mainnet RAM | CPU | Preprod disk | Preprod RAM | Sync |
 |---|---|---|---|---|---|---|
-| tiny (Kupo mode) | 25–45 GB (pruned chain window + UTxO) | 4 GB | 2 | 3–6 GB | 2 GB | minutes (Mithril) |
+| tiny (Kupo mode) | 25–45 GB (pruned chain window + UTxO) | 4 GB | 2 | **7.6 GB measured** (0.65 chunks + 6.9 ledger) | 2 GB | minutes (Mithril) |
 | light | 270–330 GB (chain ~240 GB + UTxO/address index) | 6–8 GB | 2–4 | 25–40 GB | 4 GB | minutes (Mithril) + index |
 | medium | 450–600 GB (chain + tx/block + reward history) | 16 GB | 4–8 | 100–130 GB | 8–12 GB | hours (Mithril + backfill) |
 | archive | 700 GB–1 TB (db-sync-class depth) | 32–64 GB | 8+ | 130–170 GB | 12–16 GB | 1–3 days or snapshot + backfill |
@@ -48,6 +48,22 @@ Basis: Kupo README (220 GB unpruned / 12 GB pruned), db-sync README (mainnet Pos
 node 203 GB, ledger 10 GB, 64 GB RAM, 700 GB SSD), Mithril snapshot sizes (mainnet ~237 GB,
 preprod ~20 GB), measured preprod `explorer.db` 74 GB. Mainnet Gerolamo numbers are extrapolated,
 not yet measured — the plan's first archive measurement must replace them.
+
+## Measured tiny run (preprod, 2026-12-03)
+
+A copy of the preprod relay store (20 GB chunks + 6.9 GB LMDB ledger) started with
+`indexProfile: tiny` pruned **6,464 chunks / 5,440,509 blocks below slot 139,622,400** and
+**26,201 ledger history keys below epoch 325**, leaving **7.6 GB total**: 650 MB of chunks,
+6.9 GB LMDB ledger, 868 KB SQLite. LMDB does not shrink its file on delete, so the ledger
+dominates the footprint and bounds how small tiny can get on a snapshot-derived store.
+
+## Open question before `light`
+
+`light` keeps the full chain but the phase-1 feature set says it still serves indexed
+address/transaction history. Serving that needs either the explorer index (74 GB preprod, which
+breaks the 25–40 GB light estimate) or on-demand block decoding for tx-by-hash only. Light needs
+a feature split: `txByHash` (on-demand, cheap) vs `addressTxHistory` (needs the index). Decide
+before implementing 07.
 
 ## Architecture
 

@@ -3,7 +3,7 @@
 > One slice = one branch = one PR. Derived from the `task-kickoff-brief` format: restate, infer, bound.
 > If you cannot fill `Acceptance` and `Files`, this is not a slice yet — it is an idea.
 
-**Status:** needs-decision
+**Status:** done
 **Size:** M
 **Depends on:** none
 
@@ -40,6 +40,9 @@ Make the `OutputTooBigUTxO` gate strict again by matching cardano-ledger's versi
 - Not loading `bun-aot-compilation`: the AOT build is not the subject here
 
 ## Decisions for the human
+
+Resolved 2026-12-03 (PR #17, merged `6af6b6f`): cardano-ledger measures maps with >23 entries as indefinite-length maps (2 header bytes); our formula used definite headers. `ledgerMapHeadSize` now matches, the 1-byte tolerance is removed, and the preprod block is a fixture asserting 5000 bytes and a strict pass. Soak restarted on the strict binary (epoch 128, halted: None).
+
 
 **Open, blocking:** the canonical preprod block `884ec6b9…` (slot 43,488,253, epoch 104) carries a 5001-byte output value and was accepted at `maxValSize 5000`. We verified the raw value is canonical (`82 1a0643b27c a2 …`, 501 assets, no zero/duplicate entries), that `Rec` emits `encodeListLen 2`, and that Babbage runs `validateOutputTooBigUTxO` for every tx (incl. phase-2 invalid). So the chain contradicts our size, and we cannot yet derive the ledger's 5000. Question: keep the bounded 1-byte report as the pinned exception, or dig further with a Haskell cardano-ledger reference? Do not remove the tolerance until this is answered.
 

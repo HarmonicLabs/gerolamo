@@ -140,6 +140,8 @@ export function settings(): Readonly<Settings> { return current; }
 export function indexProfileDefaults(profile: string): { explorerWorker?: boolean; ledgerKeepEpochs?: number } {
     // tiny and light keep no reward/indexed history: no explorer index, short report retention.
     if (profile === "tiny" || profile === "light") return { explorerWorker: false, ledgerKeepEpochs: 4 };
+    // archive is db-sync depth: never prune report history (10k epochs outlives any chain).
+    if (profile === "archive") return { ledgerKeepEpochs: 10_000 };
     return {};
 }
 export function settingSources(): Readonly<typeof sources> { return sources; }

@@ -29,7 +29,7 @@ import { assetRoutes } from "./blockfrost/routes/assets";
 import { poolRoutes } from "./blockfrost/routes/pools";
 import { governanceRoutes } from "./blockfrost/routes/governance";
 import { extensionRoutes } from "./blockfrost/routes/extensions";
-import { DEFAULT_INDEX_PROFILE, capabilityDocument, capabilityHtml, endpointHelp, isIndexProfile, maskedReason, type IndexProfile } from "./blockfrost/profiles";
+import { DEFAULT_INDEX_PROFILE, capabilityDocument, capabilityHtml, endpointHelp, isIndexProfile, maskedReason, schemaHtml, type IndexProfile } from "./blockfrost/profiles";
 
 export type { MiniBfSubmitResult, MiniBfSubmitTx };
 
@@ -82,7 +82,11 @@ export async function handleMiniBlockfrost(req: Request, url: URL, ctx: MiniBfCo
             schemas: sub === "/schema" ? endpointHelp(profile, blockfrostRouter.list()) : undefined,
             openapi: `${url.origin}/api/v0/openapi.json`,
         });
-        if (sub === "/schema") return json(doc);
+        if (sub === "/schema") {
+            return (req.headers.get("accept") ?? "").includes("text/html")
+                ? new Response(schemaHtml(doc), { headers: { "Content-Type": "text/html; charset=utf-8", ...CORS_HEADERS } })
+                : json(doc);
+        }
         if ((req.headers.get("accept") ?? "").includes("text/html")) {
             return new Response(capabilityHtml(doc), { headers: { "Content-Type": "text/html; charset=utf-8", ...CORS_HEADERS } });
         }

@@ -130,6 +130,38 @@ export function capabilityDocument(profile: IndexProfile, paths: string[], baseU
 
 const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 
+function responseSummary(node: unknown): string {
+    const n = node as { type?: string; keys?: Record<string, string>; items?: unknown };
+    if (!n) return "unknown";
+    if (n.type === "array") return `array of ${responseSummary(n.items)}`;
+    if (n.type === "object" && n.keys) {
+        return Object.entries(n.keys).map(([k, t]) => `${esc(k)}: ${esc(String(t))}`).join(", ");
+    }
+    return esc(String(n.type ?? "unknown"));
+}
+
+/** Browser view of the compact schema: one collapsible block per endpoint, no JS required. */
+export function schemaHtml(doc: Record<string, unknown>): string {
+    const schemas = (doc.schemas ?? {}) as Record<string, { methods?: string[]; params?: string[]; response?: unknown }>;
+    const paths = Object.keys(schemas).sort();
+    const rows = paths.map((path) => {
+        const e = schemas[path]!;
+        const methods = (e.methods ?? ["GET"]).join(" / ");
+        const params = e.params?.length ? ` · params: ${e.params.map((p) => `{${esc(p)}}`).join(", ")}` : "";
+        return `<details><summary><b>${esc(methods)}</b> <code>${esc(path)}</code><span class="m">${params}</span></summary><div class="body"><div class="k">response</div><div>${responseSummary(e.response)}</div></div></details>`;
+    }).join("");
+    return `<!doctype html><html><head><meta charset="utf-8"><title>Gerolamo API schema — ${esc(String(doc.network))} / ${esc(String(doc.profile))}</title>
+<style>body{margin:0;padding:32px;background:#0d1117;color:#e6edf3;font:14px/1.5 ui-sans-serif,system-ui,sans-serif;max-width:1000px}
+h1{font-size:20px;margin:0 0 4px}.m{color:#8b949e;font-size:12px}.k{color:#8b949e;font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+details{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:10px 14px;margin:8px 0}
+summary{cursor:pointer}code{color:#79c0ff}.body{margin-top:8px;border-top:1px solid #30363d;padding-top:8px}
+a{color:#58a6ff}p.note{color:#8b949e;font-size:12px}</style></head><body>
+<h1>Gerolamo API schema</h1>
+<p class="note">network <b>${esc(String(doc.network))}</b> · profile <b>${esc(String(doc.profile))}</b> · ${paths.length} endpoints · JSON: <a href="${esc(String(doc.url))}/schema">/schema</a> · full spec: <a href="${esc(String((doc.docs as any)?.openapi ?? ""))}">openapi.json</a></p>
+${rows}
+</body></html>`;
+}
+
 /** Human-readable capability page for a browser paste; the JSON document stays the machine contract. */
 export function capabilityHtml(doc: Record<string, unknown>): string {
     const endpoints = doc.endpoints as { served: number; masked: number; served_paths: string[]; masked_paths: string[] };

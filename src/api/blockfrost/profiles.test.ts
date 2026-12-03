@@ -8,6 +8,7 @@ import {
     maskedReason,
     capabilityHtml,
     compactSchema,
+    schemaHtml,
     endpointHelp } from "./profiles";
 
 describe("blockfrost index profiles", () => {
@@ -79,6 +80,17 @@ describe("blockfrost index profiles", () => {
         const tiny = endpointHelp("tiny", routes);
         expect(Object.keys(tiny)).not.toContain("/txs/{hash}");
         expect(Object.keys(tiny)).toContain("/health");
+    });
+    test("schema HTML renders endpoints with methods, params and response shape", () => {
+        const doc = capabilityDocument("medium", ["/txs/{hash}"], "https://x/preprod/api/v0", {
+            network: "preprod",
+            schemas: endpointHelp("medium", [{ method: "GET", path: "/txs/{hash}" }]),
+        });
+        const html = schemaHtml(doc);
+        expect(html).toContain("Gerolamo API schema");
+        expect(html).toContain("/txs/{hash}");
+        expect(html).toContain("<b>GET</b>");
+        expect(html).toContain("hash");
     });
     test("capability extras: network, tip and a browser page", () => {
         const doc = capabilityDocument("medium", ["/health", "/txs/{hash}"], "https://n2n.onchainapps.io/preprod/api/v0", {

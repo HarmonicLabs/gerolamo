@@ -1,6 +1,6 @@
 # 08-medium — Medium profile: dapp-grade history and a measured footprint
 
-**Status:** claimed
+**Status:** done
 **Size:** S
 **Depends on:** `After #05`
 
@@ -26,6 +26,8 @@ history on, explorer on, ledger retention at the 30-epoch default. No new storag
 - `unit: bun test src/config/indexProfileDefaults.test.ts --timeout 30000`
 
 ## Decisions for the human
+
+Measured preprod medium = 101 GB (20 GB chunks + 6.9 GB LMDB + 74 GB explorer); default profile, no code change needed.
 
 Measured preprod medium = **101 GB** (20 GB chunks + 6.9 GB LMDB + 74 GB explorer) from the live
 relay store; confirm that counts as the medium measurement.

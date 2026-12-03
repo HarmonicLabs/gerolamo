@@ -1,6 +1,6 @@
 # 09-archive — Archive profile: no report-history pruning
 
-**Status:** claimed
+**Status:** needs-attention
 **Size:** S
 **Depends on:** `After #05`
 
@@ -27,6 +27,8 @@ governance history stays queryable at any epoch.
 - `unit: bun test src/config/indexProfileDefaults.test.ts --timeout 30000`
 
 ## Decisions for the human
+
+PR #15 merged (`658d2f8`). Code complete; archive store still unmeasured — acceptance asks for a backfill run before done.
 
 PR #15 open. Archive measurement needs a full-history backfill run; the queue will not claim done
 without it.

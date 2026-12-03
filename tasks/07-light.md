@@ -1,6 +1,6 @@
 # 07-light — Light profile: full chain, tx-by-hash, no indexed history
 
-**Status:** claimed
+**Status:** done
 **Size:** M
 **Depends on:** `After #05`
 
@@ -27,5 +27,7 @@ capability document masks the indexed endpoints.
 - `unit: bun test src/api/blockfrost src/config/indexProfileDefaults.test.ts --timeout 30000`
 
 ## Decisions for the human
+
+PR #14 merged (`80500cb`).
 
 PR #14 open. No measured light store yet; ~27 GB is extrapolated from the measured tiny/medium runs.

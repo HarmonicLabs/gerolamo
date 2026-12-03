@@ -187,6 +187,18 @@ export function parseAddress(s: string, network: NetworkName): ParsedAddress | n
     }
 }
 
+/**
+ * Payment credential input: 56-hex hash (type unknown, matches key and script credentials) or a
+ * bech32 addr_vkh1…/script1…/addr_vk1… credential through parseAddress (type known).
+ */
+export function parsePaymentCredential(s: string, network: NetworkName): { hash: string; type: number | null } | null {
+    const t = s.trim();
+    if (/^[0-9a-f]{56}$/i.test(t)) return { hash: t.toLowerCase(), type: null };
+    const a = parseAddress(t, network);
+    if (!a || a.kind !== "payment_cred" || !a.payment) return null;
+    return { hash: a.payment.hash, type: a.payment.type };
+}
+
 /** Address bytes (as in an output) → the string form the node stores (bech32 Shelley, base58 Byron). */
 export function addressStringOfRaw(raw: Uint8Array): string {
     if (raw.length === 0) return "";

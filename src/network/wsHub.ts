@@ -17,6 +17,8 @@ export type WsTopic = "tip" | "block" | "peers" | "metrics" | "governor" | "memp
 export type WsClientData = {
     id: string;
     topics: Set<WsTopic>;
+    /** Which public surface the client connected through: ops (/ws/stats) or Blockfrost (/api/ws). */
+    surface?: "ops" | "blockfrost";
 };
 
 /** Bun Server requires a WebSocket data type param. */
@@ -42,6 +44,21 @@ export function nextClientId(): string {
 
 export function isWsTopic(t: unknown): t is WsTopic {
     return typeof t === "string" && (ALL_TOPICS as string[]).includes(t);
+}
+
+/** Blockfrost-facing names → hub topics. "where it makes sense": confirmed blocks and the mempool. */
+const TOPIC_ALIASES: Record<string, WsTopic> = {
+    blocks: "block",
+    confirmed_block: "block",
+    transactions: "block",
+    mempool_txs: "mempool",
+    tips: "tip",
+};
+
+export function resolveWsTopic(t: unknown): WsTopic | null {
+    if (typeof t !== "string") return null;
+    if (isWsTopic(t)) return t;
+    return TOPIC_ALIASES[t.toLowerCase()] ?? null;
 }
 
 /** Subscribers on a topic; 0 when no server is attached. Lets publishers skip building payloads nobody reads. */

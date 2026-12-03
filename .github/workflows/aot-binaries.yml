@@ -1,0 +1,108 @@
+name: aot-binaries
+
+# The AOT compiler is canary-only today and cannot cross-compile, so each
+# target builds on its own native runner. Pushes to master upload artifacts;
+# tags named aot-v* also publish a GitHub Release with SHA256SUMS.
+
+on:
+  push:
+    branches: [master]
+    tags: ["aot-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux-x64
+            out: gerolamo-aot-linux-x64
+          - os: ubuntu-24.04-arm
+            target: linux-arm64
+            out: gerolamo-aot-linux-arm64
+          - os: macos-latest
+            target: darwin-arm64
+            out: gerolamo-aot-darwin-arm64
+          - os: macos-15-intel
+            target: darwin-x64
+            out: gerolamo-aot-darwin-x64
+          - os: windows-latest
+            target: windows-x64
+            out: gerolamo-aot-windows-x64.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: canary
+
+      - name: Bun version
+        shell: bash
+        run: bun --version
+
+      - name: Install dependencies
+        shell: bash
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Build AOT binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          bun build --compile --aot --asset package.json ./src/index.ts --outfile "dist/${{ matrix.out }}"
+
+      - name: Smoke test (--help)
+        shell: bash
+        run: |
+          set -euo pipefail
+          "./dist/${{ matrix.out }}" --help
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: aot-${{ matrix.target }}
+          path: dist/${{ matrix.out }}
+          if-no-files-found: error
+
+  release:
+    name: publish release
+    if: startsWith(github.ref, 'refs/tags/aot-v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Gerolamo AOT ${{ github.ref_name }}
+          generate_release_notes: true
+          body: |
+            Experimental AOT binaries for Gerolamo, built with Bun's `--aot` compiler
+            (canary-only today, one native binary per platform, no Docker).
+
+            - AOT compiles the node and its workers to machine code at build time.
+            - Measured on a preprod relay at the same live tip: lower CPU and memory
+              than the JIT source path, and a single self-contained executable.
+            - The binaries resolve `./src/config/<network>/config.json` relative to
+              the working directory; run them from a directory that contains that
+              tree, or point settings at absolute paths in `config.json`.
+
+            Verify with `sha256sum -c SHA256SUMS`.
+          files: dist/*

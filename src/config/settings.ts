@@ -69,6 +69,9 @@ export const SETTINGS = {
     ledgerDir: d<string | null>({ key: "ledgerDir", flag: "ledger-dir", kind: "path", default: null, describe: "LMDB ledger directory (default: <dir of db-path>/ledger)", was: ["GEROLAMO_LEDGER_DIR"], group: "Storage" }),
     ledgerSqlWrites: d<boolean>({ key: "ledgerSqlWrites", flag: "ledger-sql-writes", kind: "bool", default: true, describe: "Also write ledger state to SQLite in lmdb mode", was: ["GEROLAMO_LEDGER_SQL_WRITES"], group: "Storage" }),
     ledgerKeepEpochs: d<number>({ key: "ledgerKeepEpochs", flag: "ledger-keep-epochs", kind: "int", default: 30, describe: "Epochs of report history kept (at least 4)", was: ["GEROLAMO_LEDGER_KEEP_EPOCHS"], group: "Storage" }),
+    indexProfile: d<string>({ key: "indexProfile", flag: "index-profile", kind: "enum", choices: ["tiny", "light", "medium", "archive"], default: "medium", describe: "Blockfrost index depth: tiny (Kupo mode), light, medium, archive", group: "Storage" }),
+    indexKeepFullChain: d<boolean>({ key: "index.keepFullChain", flag: "index-keep-full-chain", kind: "bool", default: true, describe: "Keep the full chain block store (false enables pruning; tiny profile forces false)", group: "Storage" }),
+    indexPruneAfterEpochs: d<number>({ key: "index.pruneAfterEpochs", flag: "index-prune-after-epochs", kind: "int", default: 2, describe: "Epochs of chunk-store history kept when pruning (tiny / keepFullChain=false)", group: "Storage" }),
     ledgerDiffFsync: d<string>({ key: "ledgerDiffFsync", flag: "ledger-diff-fsync", kind: "enum", choices: ["batch", "block", "none"], default: "batch", describe: "fsync policy for ledger diffs", was: ["GEROLAMO_LEDGER_DIFF_FSYNC"], group: "Storage" }),
     genesisExact: d<boolean>({ key: "genesisExact", flag: "genesis-exact", kind: "bool", default: false, describe: "The store was synced from genesis: treat its ledger as exact", was: ["GEROLAMO_GENESIS_EXACT"], group: "Storage" }),
     utxoIndex: d<boolean>({ key: "utxoIndex", flag: "utxo-index", kind: "bool", default: true, describe: "Maintain the LMDB UTxO indexes", was: ["GEROLAMO_UTXO_INDEX"], group: "Storage" }),
@@ -129,6 +132,15 @@ let sources: Record<SettingId, "flag" | "config" | "default"> = Object.fromEntri
 
 /** The resolved settings (the defaults until initSettings runs). */
 export function settings(): Readonly<Settings> { return current; }
+
+/**
+ * Forced defaults for a Blockfrost index profile. tiny (Kupo mode) has no explorer
+ * index and keeps only a short report history; explicit flags do not override these.
+ */
+export function indexProfileDefaults(profile: string): { explorerWorker?: boolean; ledgerKeepEpochs?: number } {
+    if (profile === "tiny") return { explorerWorker: false, ledgerKeepEpochs: 4 };
+    return {};
+}
 export function settingSources(): Readonly<typeof sources> { return sources; }
 
 /** Replace the settings (startup, and tests). Missing ids keep their defaults. */

@@ -29,6 +29,7 @@ import { assetRoutes } from "./blockfrost/routes/assets";
 import { poolRoutes } from "./blockfrost/routes/pools";
 import { governanceRoutes } from "./blockfrost/routes/governance";
 import { extensionRoutes } from "./blockfrost/routes/extensions";
+import { DEFAULT_INDEX_PROFILE, capabilityDocument, isIndexProfile, maskedReason, type IndexProfile } from "./blockfrost/profiles";
 
 export type { MiniBfSubmitResult, MiniBfSubmitTx };
 
@@ -68,6 +69,14 @@ export async function handleMiniBlockfrost(req: Request, url: URL, ctx: MiniBfCo
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...CORS_HEADERS, "X-Gerolamo-Api": "mini-blockfrost" } });
     const sub = (path.slice("/api/v0".length) || "/").replace(/\/+$/, "") || "/";
     const network = String(ctx.network ?? settings().network).toLowerCase();
+    const rawProfile = String(settings().indexProfile ?? DEFAULT_INDEX_PROFILE);
+    const profile: IndexProfile = isIndexProfile(rawProfile) ? rawProfile : DEFAULT_INDEX_PROFILE;
+    if (sub === "/") {
+        const paths = [...new Set(blockfrostRouter.list().map((r) => r.path))];
+        return json(capabilityDocument(profile, paths, `${url.origin}/api/v0`));
+    }
+    const masked = maskedReason(sub, profile);
+    if (masked) return bfError(400, "Bad Request", masked);
     const m = blockfrostRouter.match(req.method === "HEAD" ? "GET" : req.method, sub);
     if (!m) return sub === "/governor" ? null : bfError(404, "Not Found", MSG.notFound); // the peer server answers /api/v0/governor
     if ("methodNotAllowed" in m) return new Response(JSON.stringify({ status_code: 405, error: "Method Not Allowed", message: `Use ${m.methodNotAllowed.join(", ")}` }), { status: 405, headers: { "Content-Type": "application/json", Allow: m.methodNotAllowed.join(", "), ...CORS_HEADERS } });

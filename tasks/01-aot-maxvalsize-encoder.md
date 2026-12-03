@@ -43,6 +43,8 @@ Make the `OutputTooBigUTxO` gate strict again by matching cardano-ledger's versi
 
 **Open, blocking:** the canonical preprod block `884ec6b9…` (slot 43,488,253, epoch 104) carries a 5001-byte output value and was accepted at `maxValSize 5000`. We verified the raw value is canonical (`82 1a0643b27c a2 …`, 501 assets, no zero/duplicate entries), that `Rec` emits `encodeListLen 2`, and that Babbage runs `validateOutputTooBigUTxO` for every tx (incl. phase-2 invalid). So the chain contradicts our size, and we cannot yet derive the ledger's 5000. Question: keep the bounded 1-byte report as the pinned exception, or dig further with a Haskell cardano-ledger reference? Do not remove the tolerance until this is answered.
 
+**Dingo check (2026-12-03):** `blinklabs-io/dingo` does **not enforce** `OutputTooBigUTxO` at all. `MaxValueSize` is carried in pparams and pparams-parity reporting (`ledgerstate/pparams.go`, `internal/koiosparity/*`), but no ledger rule references it; `OutputTooBigUTxO` appears only in the conformance report name map and a test. So Dingo cannot arbitrate 5000 vs 5001 — it just skips the rule. Gerolamo is stricter than Dingo here, and a Haskell `serialize (pvMajor 8)` probe remains the only authoritative way to settle the byte. Recommendation: keep the bounded 1-byte report until that probe exists; do not copy Dingo's skip.
+
 ---
 
 ## Output contract (what the agent must produce)

@@ -41,7 +41,7 @@ an explicit config flag so operators can trade disk for history later.
 |---|---|---|---|---|---|---|
 | tiny (Kupo mode) | 25–45 GB (pruned chain window + UTxO) | 4 GB | 2 | **7.6 GB measured** (0.65 chunks + 6.9 ledger) | 2 GB | minutes (Mithril) |
 | light | 270–300 GB (full chain + UTxO; no explorer index) | 6–8 GB | 2–4 | **~27 GB est.** (20 GB chain + 6.9 GB ledger) | 4 GB | minutes (Mithril) |
-| medium | 450–600 GB (chain + tx/block + reward history) | 16 GB | 4–8 | 100–130 GB | 8–12 GB | hours (Mithril + backfill) |
+| medium | 450–600 GB (chain + tx/block + reward history) | 16 GB | 4–8 | **101 GB measured** (20 chain + 6.9 ledger + 74 explorer) | 8–12 GB | hours (Mithril + backfill) |
 | archive | 700 GB–1 TB (db-sync-class depth) | 32–64 GB | 8+ | 130–170 GB | 12–16 GB | 1–3 days or snapshot + backfill |
 
 Basis: Kupo README (220 GB unpruned / 12 GB pruned), db-sync README (mainnet Postgres 438 GB,

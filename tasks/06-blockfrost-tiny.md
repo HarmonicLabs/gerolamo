@@ -3,7 +3,7 @@
 > One slice = one branch = one PR. Derived from the `task-kickoff-brief` format: restate, infer, bound.
 > If you cannot fill `Acceptance` and `Files`, this is not a slice yet — it is an idea.
 
-**Status:** claimed
+**Status:** done
 **Size:** M
 **Depends on:** `After #05` (PR #11: indexProfile setting)
 
@@ -46,6 +46,8 @@ acceptance criterion is actually checked. Leave empty if the repo recipe already
 - Not loading `<near-miss skill>`: why not
 
 ## Decisions for the human
+
+PR #12 (`d210938`) and #13 (`8ac5ef5`) merged. Measured preprod: 7.6 GB (650 MB chunks + 6.9 GB LMDB), 5.44M blocks pruned.
 
 Measured preprod tiny (2026-12-03): **7.6 GB** — chunks pruned 20 GB → 650 MB (6,464 chunks /
 5,440,509 blocks below slot 139,622,400), ledger 6.9 GB (26,201 history keys pruned below epoch

@@ -20,7 +20,7 @@ are not chain data.
 |---|---|---|---|---|
 | chain block store | **pruned window** (Kupo-class) | **full** (decision) | full | full |
 | UTxO + address index | yes | yes | yes | yes |
-| block/tx history | recent only | recent window | full | full |
+| block/tx history | recent only | **tx-by-hash on demand**, no indexed history | full | full |
 | asset / pool / epoch endpoints | current only | latest + current | full current-state | full historical |
 | reward history | no | no | **yes** (decision) | yes |
 | per-epoch stake snapshots | no | current only | recent + current | all |
@@ -40,7 +40,7 @@ an explicit config flag so operators can trade disk for history later.
 | Profile | Mainnet disk | Mainnet RAM | CPU | Preprod disk | Preprod RAM | Sync |
 |---|---|---|---|---|---|---|
 | tiny (Kupo mode) | 25–45 GB (pruned chain window + UTxO) | 4 GB | 2 | **7.6 GB measured** (0.65 chunks + 6.9 ledger) | 2 GB | minutes (Mithril) |
-| light | 270–330 GB (chain ~240 GB + UTxO/address index) | 6–8 GB | 2–4 | 25–40 GB | 4 GB | minutes (Mithril) + index |
+| light | 270–300 GB (full chain + UTxO; no explorer index) | 6–8 GB | 2–4 | **~27 GB est.** (20 GB chain + 6.9 GB ledger) | 4 GB | minutes (Mithril) |
 | medium | 450–600 GB (chain + tx/block + reward history) | 16 GB | 4–8 | 100–130 GB | 8–12 GB | hours (Mithril + backfill) |
 | archive | 700 GB–1 TB (db-sync-class depth) | 32–64 GB | 8+ | 130–170 GB | 12–16 GB | 1–3 days or snapshot + backfill |
 
@@ -57,13 +57,12 @@ A copy of the preprod relay store (20 GB chunks + 6.9 GB LMDB ledger) started wi
 6.9 GB LMDB ledger, 868 KB SQLite. LMDB does not shrink its file on delete, so the ledger
 dominates the footprint and bounds how small tiny can get on a snapshot-derived store.
 
-## Open question before `light`
+## Light decision (2026-12-03)
 
-`light` keeps the full chain but the phase-1 feature set says it still serves indexed
-address/transaction history. Serving that needs either the explorer index (74 GB preprod, which
-breaks the 25–40 GB light estimate) or on-demand block decoding for tx-by-hash only. Light needs
-a feature split: `txByHash` (on-demand, cheap) vs `addressTxHistory` (needs the index). Decide
-before implementing 07.
+`light` serves **tx-by-hash on demand** from the full block store and masks **indexed** history
+(address transactions, asset history, metadata lookup) plus reward history. That keeps the
+25–40 GB promise and avoids the 74 GB preprod explorer index; `medium`/`archive` keep
+`indexedHistory: true`. Feature split implemented in slice 07.
 
 ## Architecture
 

@@ -138,7 +138,8 @@ export function settings(): Readonly<Settings> { return current; }
  * index and keeps only a short report history; explicit flags do not override these.
  */
 export function indexProfileDefaults(profile: string): { explorerWorker?: boolean; ledgerKeepEpochs?: number } {
-    if (profile === "tiny") return { explorerWorker: false, ledgerKeepEpochs: 4 };
+    // tiny and light keep no reward/indexed history: no explorer index, short report retention.
+    if (profile === "tiny" || profile === "light") return { explorerWorker: false, ledgerKeepEpochs: 4 };
     return {};
 }
 export function settingSources(): Readonly<typeof sources> { return sources; }

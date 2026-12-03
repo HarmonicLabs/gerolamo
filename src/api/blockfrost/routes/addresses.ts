@@ -4,7 +4,7 @@ import { ledgerUtxoReads } from "../../../ledger/nodeLedgerStore";
 import type { UtxoRecord } from "../../../ledger/utxoStore";
 import { getUtxosByAddress } from "../../../db";
 import { parseStoredTxOut } from "../../../db/minibf/txOutMetadata";
-import { DREP_ABSTAIN, DREP_NO_CONFIDENCE, drepIdCip129, parseAddress, parseStakeAddress, poolIdBech32, stakeAddressOf, type ParsedAddress } from "../../../db/minibf/cardanoIds";
+import { DREP_ABSTAIN, DREP_NO_CONFIDENCE, drepIdCip129, parseAddress, parsePaymentCredential, parseStakeAddress, poolIdBech32, stakeAddressOf, type ParsedAddress } from "../../../db/minibf/cardanoIds";
 import { epochForSlot, type EpochNetwork } from "../../../utils/epochFromSlotCalculations";
 import { badRequest, fromTo, MSG, notFound, pageOf, paging, type BlockRange, type Paging } from "../http";
 import { route, type Ctx, type Route } from "../router";
@@ -78,6 +78,14 @@ async function utxoPage(list: Utxo[], p: Paging): Promise<unknown[]> {
         address: u.address, tx_hash: u.txHash, tx_index: u.index, output_index: u.index, amount: amountOf(u.lovelace, u.assets),
         block: metas.get(u.txHash)?.blockHash ?? "", data_hash: u.dataHash, inline_datum: u.inlineDatum, reference_script_hash: u.refScript,
     }));
+}
+
+/** Payment-credential path param → the mb_tx_out `payment_cred` values it can match. */
+function credentialOf(c: Ctx): { hash: string; pcs: string[] } {
+    const parsed = parsePaymentCredential(c.params.credential!, c.network);
+    if (!parsed) throw badRequest("Payment credential must be a 28-byte hex hash (56 chars) or a bech32 addr_vkh1…/script1… credential.");
+    const pcs = parsed.type === null ? [parsed.hash, "01" + parsed.hash] : [(parsed.type === 1 ? "01" : "") + parsed.hash];
+    return { hash: parsed.hash, pcs };
 }
 
 function addr(c: Ctx): ParsedAddress {
@@ -265,6 +273,33 @@ export const addressRoutes: Route[] = [
         const page = await addressTxPage(a, p, r);
         if (!page.length && !(await addressSeen(a, null))) throw notFound();
         return page.map((m) => ({ tx_hash: m.hash, tx_index: m.index, block_height: m.height ?? 0, block_time: blockTime(m.slot, c.net) }));
+    }),
+
+    // Gerolamo extension (not in Blockfrost OpenAPI): query by payment credential, not a full address.
+    // 56-hex matches key and script payment credentials; bech32 addr_vkh1…/script1… fixes the type.
+    route("GET", "/addresses/credential/{credential}/utxos", async (c) => {
+        const cred = credentialOf(c);
+        const rows = await mbUnsafe(
+            `SELECT ${UTXO_COLS} FROM mb_tx_out WHERE payment_cred IN (${cred.pcs.map(() => "?").join(",")}) AND spent_by_tx IS NULL`,
+            cred.pcs,
+        );
+        if (!rows.length) throw notFound();
+        return utxoPage(rows.map(utxoOfRow), paging(c.url));
+    }),
+    route("GET", "/addresses/credential/{credential}/transactions", async (c) => {
+        const cred = credentialOf(c);
+        const rows = await mbUnsafe(
+            `SELECT DISTINCT tx_hash FROM mb_tx_out WHERE payment_cred IN (${cred.pcs.map(() => "?").join(",")})`,
+            cred.pcs,
+        );
+        const metas = await txMetas(rows.map((r) => str(r[0])));
+        if (!metas.size) throw notFound();
+        return pageOf([...metas.values()].sort(byChainOrder), paging(c.url)).map((m) => ({
+            tx_hash: m.hash,
+            tx_index: m.index,
+            block_height: m.height ?? 0,
+            block_time: blockTime(m.slot, c.net),
+        }));
     }),
 
     route("GET", "/accounts/{stake_address}", async (c) => {

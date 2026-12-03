@@ -3,7 +3,7 @@
 > Phase 1 of `docs/PLAN_BLOCKFROST_PROFILES.md`: settings + capability surface. The index-depth
 > work is slices 06/07/08, one per profile.
 
-**Status:** ready
+**Status:** claimed
 **Size:** M
 **Depends on:** none
 
@@ -43,6 +43,8 @@ declared, exposed and testable first.
 - Not loading `bun-aot-compilation`: no build change in this slice
 
 ## Decisions for the human
+
+PR #11 open (gate digest `228b57a04b4409b7`); operator merges. Phase 1 only: no storage gating yet.
 
 Profile semantics are fixed in `docs/PLAN_BLOCKFROST_PROFILES.md`: **tiny** is Kupo mode (pruned chain, no history), **light** keeps the full chain, **medium** keeps reward history, **archive** is db-sync depth. Retention choices are flags defaulting on. Default profile is **medium**; say so if light should be the shipped default.
 

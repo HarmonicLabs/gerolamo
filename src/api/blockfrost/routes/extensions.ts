@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { badRequest, notFound, CORS_HEADERS } from "../http";
 import { route, type Route } from "../router";
 import { amountOf, assetsOfJson, bfBlock, blockByHeight, mbUnsafe, tipInfo } from "../chain";
+import { explorerIndexer } from "../../../db/minibf/explorerIndexer";
 
 export const extensionRoutes: Route[] = [
     // newest first, cursor paging (Blockfrost has no block list)
@@ -124,7 +125,15 @@ export const extensionRoutes: Route[] = [
         return {
             tip: { slot: snap.tipSlot, hash: snap.tipHash, epoch, epoch_nonce: await getEpochNonce(epoch).catch(() => null) },
             utxo_count: snap.utxoCount,
-            index: { mb_tx: snap.mbTxCount, mb_cursor_slot: snap.mbCursorSlot, lag_slots: snap.lagSlots },
+            index: {
+                mb_tx: snap.mbTxCount,
+                mb_cursor_slot: snap.mbCursorSlot,
+                lag_slots: snap.lagSlots,
+                // Worker-side counters: distinguishes a stale DB cursor from a stalled worker.
+                explorer_worker_tip: explorerIndexer.tipSlot,
+                explorer_failed_batches: explorerIndexer.failedBatches,
+                explorer_migrating: explorerIndexer.migrating,
+            },
             coverage: {
                 stateIndexed: stateIndexedFromSlot != null,
                 stateIndexedFromSlot,

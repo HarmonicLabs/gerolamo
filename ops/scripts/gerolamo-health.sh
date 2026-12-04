@@ -12,7 +12,7 @@ STATE=/home/don/gerolamo/node/health.state
 mkdir -p "$STATE"
 CYCLE=300
 
-prev_active=""; prev_minted=""; prev_epoch=""; prev_lag=""
+prev_active=""; prev_minted=""; prev_epoch=""; prev_lag=""; recover_fired=""
 
 while :; do
   health=$(curl -s --max-time 5 "$API/health")
@@ -28,7 +28,15 @@ while :; do
   lag=$(printf '%s' "$st" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d["index"]["lag_slots"])' 2>/dev/null)
   if [ -n "${lag:-}" ] && [ "${lag:-0}" -gt 5000 ] 2>/dev/null; then
     # Two checks in a row: index catch-up after a snapshot import is expected and noisy on one check.
-    [ -n "${prev_lag:-}" ] && [ "${prev_lag:-0}" -gt 5000 ] 2>/dev/null && echo "ALERT explorer index lag ${lag} slots behind the tip (two consecutive checks)"
+    if [ -n "${prev_lag:-}" ] && [ "${prev_lag:-0}" -gt 5000 ] 2>/dev/null; then
+      echo "ALERT explorer index lag ${lag} slots behind the tip (two consecutive checks)"
+      if [ -z "${recover_fired:-}" ] && [ -x /home/don/gerolamo/node/explorer-recover.sh ]; then
+        recover_fired=1
+        nohup /home/don/gerolamo/node/explorer-recover.sh >> /home/don/gerolamo/logs/explorer-recover.log 2>&1 &
+      fi
+    fi
+  else
+    recover_fired=""
   fi
   prev_lag="${lag:-}"
 

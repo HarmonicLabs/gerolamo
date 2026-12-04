@@ -15,6 +15,7 @@
         "postinstall": "bun install --cwd desktop && bun install --cwd dashboard",
         "preflight": "bun scripts/preflight.ts",
         "setup": "bun install && bun run preflight",
+        "smoke:blockfrost": "bun scripts/blockfrost-smoke.ts",
         "test": "bun test --timeout 60000 ./src && bun test --cwd desktop --timeout 60000 src"
     },
     "devDependencies": {

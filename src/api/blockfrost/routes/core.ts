@@ -34,11 +34,32 @@ export async function bfEpoch(epoch: number, net: EpochNetwork): Promise<Record<
     const len = Number(epochLengthSlots(epoch, net));
     const to = from + len;
     const tipSlot = Number(await getMaxSlot());
-    const blockCount = await countBlocksInSlotRange(from, to);
-    let first: BlockListRow | null = null, last: BlockListRow | null = null;
-    if (blockCount > 0) {
-        first = (await listBlocksInSlotRange(from, to, 1))[0] ?? null;
-        last = (await listBlocksInSlotRange(from, to, 1, blockCount - 1))[0] ?? null;
+    // Count first/last from the indexed projection: scanning the chunk store for a full epoch
+    // (tens of thousands of blocks) blocked the event loop and starved every other API call.
+    let blockCount = -1;
+    let firstSlot: number | null = null, lastSlot: number | null = null;
+    let firstHash: string | null = null, lastHash: string | null = null;
+    try {
+        const r = await mb`SELECT COUNT(*), MIN(slot), MAX(slot),
+            (SELECT hash FROM mb_block WHERE epoch = ${epoch} ORDER BY slot ASC LIMIT 1),
+            (SELECT hash FROM mb_block WHERE epoch = ${epoch} ORDER BY slot DESC LIMIT 1)
+            FROM mb_block WHERE epoch = ${epoch}`;
+        blockCount = num(r[0]?.[0]);
+        if (blockCount > 0) {
+            firstSlot = r[0]?.[1] == null ? null : num(r[0]![1]);
+            lastSlot = r[0]?.[2] == null ? null : num(r[0]![2]);
+            firstHash = r[0]?.[3] ? hex(r[0]![3] as Uint8Array) : null;
+            lastHash = r[0]?.[4] ? hex(r[0]![4] as Uint8Array) : null;
+        }
+    } catch { /* projection missing: light/tiny profiles */ }
+    if (blockCount < 0) {
+        blockCount = await countBlocksInSlotRange(from, to);
+        if (blockCount > 0) {
+            const f = (await listBlocksInSlotRange(from, to, 1))[0] ?? null;
+            const l = (await listBlocksInSlotRange(from, to, 1, blockCount - 1))[0] ?? null;
+            firstSlot = f?.slot ?? null; lastSlot = l?.slot ?? null;
+            firstHash = f?.hash ?? null; lastHash = l?.hash ?? null;
+        }
     }
     let txCount = 0, fees = 0n, output = 0n;
     try {
@@ -60,8 +81,8 @@ export async function bfEpoch(epoch: number, net: EpochNetwork): Promise<Record<
         epoch,
         start_time: startTime,
         end_time: slotToUnixTime(to, net),
-        first_block_time: first ? slotToUnixTime(first.slot, net) : startTime,
-        last_block_time: last ? slotToUnixTime(last.slot, net) : startTime,
+        first_block_time: firstSlot != null ? slotToUnixTime(firstSlot, net) : startTime,
+        last_block_time: lastSlot != null ? slotToUnixTime(lastSlot, net) : startTime,
         block_count: blockCount,
         tx_count: txCount,
         output: output.toString(),
@@ -69,8 +90,8 @@ export async function bfEpoch(epoch: number, net: EpochNetwork): Promise<Record<
         active_stake: active == null ? null : active.toString(),
         // Gerolamo extensions
         epoch_nonce: await getEpochNonce(epoch).catch(() => null),
-        first_block: first?.hash ?? null,
-        last_block: last?.hash ?? null,
+        first_block: firstHash,
+        last_block: lastHash,
         first_slot: from,
         last_slot: to - 1,
         synced: tipSlot >= to - 1 ? "complete" : tipSlot >= from ? "partial" : "none",

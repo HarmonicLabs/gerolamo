@@ -11,6 +11,8 @@
 
 Finish the from-genesis preprod replay running on the AOT binary (ports 3036/3018, DB `/home/don/gerolamo/preprod-genesis-aot-20261202`) to the live tip, and publish what it found: halts, rule reports, the resource curve, and whether any further discrepancies like the maxValSize one appear.
 
+**2026-12-05:** that AOT run stopped at explorer slot 83,038,782 with an empty logs dir and no halt record — the host process is gone, not failed. The G3 evidence run is now the current build (`night/26-past-horizon`, slices 26+27) from genesis at `/media/bakon/data/cardano/preprod-genesis-20261205` (LMDB, full validation, `indexProfile: light`); it resumed from its own tip after a restart (anchor 281,860 + 2,064 volatile diffs) and runs to the live tip.
+
 ## Asked vs inferred
 
 - **Asked explicitly:** verify the whole chain from genesis and see what pops up.

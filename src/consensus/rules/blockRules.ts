@@ -15,6 +15,7 @@ import { byronProtocolParametersFromGenesis, type ByronProtocolParameters } from
 import { drepDelegatedFor, getUtxoRowsByRefs, localTreasury, registeredPools, rewardBalancesFor, stakeRegisteredFor, type UtxoRow } from "../../db/rulesQueries";
 import { typedCredHexOf } from "../../db/stakeCred";
 import { ledgerStateExact } from "../../ledger/nodeLedgerStore";
+import { getHardForkHistory } from "../hfc/hfcNode";
 import { getByronTxPayloads, isByronBlock } from "../../utils/eraAccessors";
 import type { EpochBodyParams } from "../epochParams";
 import type { ValidationPool } from "../workers/ValidationPool";
@@ -113,7 +114,8 @@ async function evaluateShelleyBlock(block: MultiEraBlock, ctx: BlockRuleContext)
     if (((b.transactionBodies ?? []) as any[]).length === 0) {
         return { failures: [], reports: [], txs: 0, witnessesVerified: 0, plutus: { evaluated: 0, skipped: 0, mismatches: 0, skipReasons: {} } };
     }
-    return evaluateShelleyBlockWithInputs(block, ctx, await gatherShelleyBlockInputs(block));
+    const eraHistory = ctx.eraHistory ?? getHardForkHistory()?.eraHistory(ctx.slot) ?? null;
+    return evaluateShelleyBlockWithInputs(block, { ...ctx, eraHistory }, await gatherShelleyBlockInputs(block));
 }
 
 

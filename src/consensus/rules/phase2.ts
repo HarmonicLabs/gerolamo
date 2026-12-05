@@ -19,7 +19,7 @@
 import { settings } from "../../config/settings";
 import { toHex } from "@harmoniclabs/uint8array-utils";
 import { map, parseCbor } from "../plutus/cbor";
-import { ContextError, TxContext, type Purpose } from "../plutus/context";
+import { ContextError, PastHorizonError, TxContext, type Purpose } from "../plutus/context";
 import { DBytes, DConstr, DList, type Data } from "../plutus/data";
 import { costTable, type Lang } from "../plutus/costs";
 import { applyData, decodeProgram, FlatError, type Program } from "../plutus/flat";
@@ -29,6 +29,7 @@ import { costModelArrays } from "./scriptDataHash";
 import type { EpochBodyParams } from "../epochParams";
 import type { ResolvedUtxo } from "./resolvedUtxo";
 import { normalizeEpochNetwork, slotToUnixTime } from "../../utils/epochFromSlotCalculations";
+import { eraHistoryPosixMs, type EraHistoryView } from "../hfc/hfc";
 
 export interface Phase2Input {
     era: number;
@@ -42,6 +43,8 @@ export interface Phase2Input {
     traces?: boolean;
     /** Network whose slot geometry turns validity bounds into POSIX time (default: the process-wide one). */
     network?: string;
+    /** Era history the validity bounds are translated through; null/absent = the linear network clock. */
+    eraHistory?: EraHistoryView | null;
     /** Run every script with this budget instead of its redeemer's declared units (UTxO RPC EvalTx, Blockfrost / Ogmios evaluate measure the cost). */
     budget?: { mem: bigint; cpu: bigint };
 }
@@ -69,6 +72,8 @@ export interface Phase2Result {
      */
     error: string | null;
     collect?: boolean;
+    /** The validity bounds lie past the last known era end (ledger TimeTranslationPastHorizon, phase 1). */
+    pastHorizon?: boolean;
     redeemers: RedeemerOutcome[];
 }
 
@@ -175,7 +180,8 @@ export function evaluatePhase2Sync(input: Phase2Input): Phase2Result {
     const pv = Number(input.params?.protocolMajor ?? 0);
     let ctx: TxContext;
     try {
-        ctx = new TxContext({ era: input.era, pv, bodyBytes: input.bodyBytes, witnessSetBytes: input.witnessSetBytes, resolved: input.resolved, slotToPosixMs: (s) => slotToPosixMs(s, input.network) });
+        const eh = input.eraHistory ?? null;
+        ctx = new TxContext({ era: input.era, pv, bodyBytes: input.bodyBytes, witnessSetBytes: input.witnessSetBytes, resolved: input.resolved, slotToPosixMs: eh ? (s) => eraHistoryPosixMs(eh, s) : (s) => slotToPosixMs(s, input.network) });
     } catch (e) {
         return { ok: false, error: `transaction decoding failed: ${(e as Error).message}`, redeemers: [] };
     }
@@ -238,7 +244,7 @@ export function evaluatePhase2Sync(input: Phase2Input): Phase2Result {
                     }
                 }
             } catch (e) {
-                if (e instanceof ContextError) return { ok: false, error: `script context: ${e.message}`, collect: true, redeemers: outcomes };
+                if (e instanceof ContextError) return { ok: false, error: `script context: ${e.message}`, collect: true, ...(e instanceof PastHorizonError ? { pastHorizon: true } : {}), redeemers: outcomes };
                 return { ok: false, error: `script context build failed: ${(e as Error).message}`, redeemers: outcomes };
             }
             jobs.push({ out, term, lang: script.lang, arr });
@@ -317,12 +323,12 @@ export function checkBlockTxPhase2(input: Phase2Input): { verdict: Phase2Verdict
  * as submitted): splits the original body and witness bytes and runs `checkMempoolTxPhase2`.
  * `resolved` must hold every spending, collateral and reference input.
  */
-export function checkMempoolTxBytesPhase2(txBytes: Uint8Array, era: number, resolved: Map<string, ResolvedUtxo>, params: EpochBodyParams | null) {
+export function checkMempoolTxBytesPhase2(txBytes: Uint8Array, era: number, resolved: Map<string, ResolvedUtxo>, params: EpochBodyParams | null, eraHistory: EraHistoryView | null = null) {
     const n = parseCbor(txBytes);
     if (n.t !== "a" || n.v.length < 3) throw new Error("not a transaction");
     const [body, wits, flag] = n.v as [any, any, any];
     const markedInvalid = flag.t === "simple" && flag.v === false;
-    return checkMempoolTxPhase2({ era, bodyBytes: txBytes.subarray(body.s, body.e), witnessSetBytes: txBytes.subarray(wits.s, wits.e), resolved, params, markedInvalid });
+    return checkMempoolTxPhase2({ era, bodyBytes: txBytes.subarray(body.s, body.e), witnessSetBytes: txBytes.subarray(wits.s, wits.e), resolved, params, markedInvalid, eraHistory });
 }
 
 export function checkMempoolTxPhase2(input: Phase2Input): { failure: null | { kind: "ValidationTagMismatch" | "CollectErrors" | "Unknown"; isValid: boolean; detail: string; redeemers: RedeemerOutcome[] } } {

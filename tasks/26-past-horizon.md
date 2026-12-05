@@ -30,8 +30,11 @@ not be evaluated with a linearly extrapolated POSIX time.
 ## Files
 
 - **May modify:** `src/consensus/plutus/context.ts`, `src/consensus/rules/phase2.ts`,
-  `src/consensus/rules/plutusEval.ts`, `src/consensus/workers/validationJob.ts`,
-  `src/consensus/rules/*.test.ts`, `src/consensus/plutus/*.test.ts`
+  `src/consensus/hfc/hfc.ts`, `src/consensus/hfc/HardForkHistory.ts`,
+  `src/consensus/rules/blockRulesPure.ts`, `src/consensus/rules/blockRules.ts`,
+  `src/consensus/workers/validationJob.ts`, `src/consensus/ConsensusOrchestratooor.ts`,
+  `src/mempool/plutusJob.ts`, `src/mempool/ValidatingMempool.ts`,
+  `src/consensus/plutus/phase2.test.ts`, `docs/VALIDATION_STATUS.md`
 - **Must not touch:** `src/config/{preprod,preview,mainnet,devnet}/`, `docs/parity/`
 
 ## Gate
@@ -41,6 +44,7 @@ not be evaluated with a linearly extrapolated POSIX time.
 
 ## Evidence (fill at commit)
 
-- commit:
-- test output:
-- gate digest:
+- commit: `S1` on `night/26-past-horizon` (2026-12-05)
+- test output: `bun test ./src/consensus/plutus` → **251 pass / 0 fail** (5 new), `bun test ./src/consensus/rules` → **265 pass / 0 fail**, `bun test ./src/consensus/hfc` → **21 pass / 0 fail**; `bun x tsc --noEmit -p tsconfig.json` exit 0
+- gate digest: `5893fca16ed08526` (harbor gate gerolamo)
+- design note: `eraHistory` is data on the job (workers have no HFC singleton); the clock is the linear one whenever the history is absent or not ready, and `PastHorizonError` rides the existing collect path (`CollectErrors`), so no other error becomes a verdict.

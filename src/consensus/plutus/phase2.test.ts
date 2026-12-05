@@ -298,3 +298,73 @@ describe("Dijkstra Plutus V4 guard context (bug 435)", () => {
         expect(voteMap.entries[0].snd.entries[0].snd.tag).toBe(0n); // VoteNo from the top level, not VoteYes/A2 from the sub-tx
     });
 });
+
+describe("validity bounds are translated through the era history (TimeTranslationPastHorizon)", () => {
+    const { Cbor, CborMap, CborUInt } = require("@harmoniclabs/cbor");
+    const { reconstructSummary, eraShape, eraHistoryPosixMs } = require("../hfc/hfc");
+    // preview at slot 124,075,124 (the fixture's era): the last era ends at the first epoch boundary
+    // at or after tip + 1 + safeZone = 124,101,045 → 124,156,800.
+    const eras = reconstructSummary(
+        eraShape({
+            byron: { k: 432, slotDurationMs: 20000 },
+            shelley: { epochLength: 86400, slotLengthSec: 1, securityParam: 432, activeSlotsCoeff: 0.05, systemStart: "2022-10-25T00:00:00Z" },
+        }),
+        [0n, 0n, 0n, 0n, 0n, 3n, 646n],
+        { kind: "unknown", ledgerTipSlot: 124075124n },
+    );
+    const VIEW = { systemStartMs: 1666656000000n, eras };
+    const last = eras[eras.length - 1]!;
+    const horizon: bigint = last.end!.slot;
+    /** Replace (or add) a tx body map field, keeping the CBOR bytes the context decodes. */
+    const withField = (bytes: Uint8Array, key: number, slot: bigint): Uint8Array => {
+        const n: any = Cbor.parse(bytes);
+        const value = new CborUInt(slot);
+        const map = n.map.map((e: any) => (Number(e.k.num) === key ? { k: e.k, v: value } : e));
+        if (!n.map.some((e: any) => Number(e.k.num) === key)) map.push({ k: new CborUInt(BigInt(key)), v: value });
+        return Cbor.encode(new CborMap(map));
+    };
+
+    test("the horizon is the forecast end of the era, and inside it the clock equals the linear one", () => {
+        expect(horizon).toBe(124156800n);
+        expect(eraHistoryPosixMs(VIEW, horizon)).toBeNull();
+        expect(eraHistoryPosixMs(VIEW, horizon - 1n)).not.toBeNull();
+        expect(eraHistoryPosixMs(VIEW, 64834939n)).toBe(BigInt(slotToPosixMs(64834939n, "preview")));
+        expect(eraHistoryPosixMs(VIEW, horizon - 1n)).toBe(BigInt(slotToPosixMs(horizon - 1n, "preview")));
+    });
+
+    test("a real transaction inside the horizon evaluates unchanged", () => {
+        const { input } = loadJob("plutus-preview-64834939-0.json");
+        const linear = evaluatePhase2Sync({ ...input });
+        const gated = evaluatePhase2Sync({ ...input, eraHistory: VIEW });
+        expect(gated.error).toBeNull();
+        expect(gated.ok).toBe(true);
+        expect(gated.redeemers.map((x) => x.spent)).toEqual(linear.redeemers.map((x) => x.spent));
+    });
+
+    test("an invalid_hereafter past the era history is a phase-1 collect error, not a verdict", () => {
+        const { input } = loadJob("plutus-preview-64834939-0.json");
+        const past = evaluatePhase2Sync({ ...input, bodyBytes: withField(input.bodyBytes, 3, horizon), eraHistory: VIEW });
+        expect(past.pastHorizon).toBe(true);
+        expect(past.collect).toBe(true);
+        expect(past.error).toContain("TimeTranslationPastHorizon");
+        expect(verdictOf({ ...input, eraHistory: VIEW }, past).kind).toBe("collect-error");
+    });
+
+    test("an invalid_before past the era history fails the same way; one slot earlier is fine", () => {
+        const { input } = loadJob("plutus-preview-64834939-0.json");
+        expect(evaluatePhase2Sync({ ...input, bodyBytes: withField(input.bodyBytes, 8, horizon), eraHistory: VIEW }).pastHorizon).toBe(true);
+        expect(evaluatePhase2Sync({ ...input, bodyBytes: withField(input.bodyBytes, 3, horizon - 1n), eraHistory: VIEW }).ok).toBe(true);
+        expect(evaluatePhase2Sync({ ...input, bodyBytes: withField(input.bodyBytes, 3, horizon), eraHistory: VIEW }).pastHorizon).toBe(true);
+    });
+
+    test("the mempool rejects the same transaction with CollectErrors, ignoring is_valid", () => {
+        const { input } = loadJob("plutus-preview-64834939-0.json");
+        const tx = (body: Uint8Array) => Buffer.concat([Buffer.from([0x84]), Buffer.from(body), Buffer.from(input.witnessSetBytes), Buffer.from([0xf5, 0xf6])]);
+        const failure = checkMempoolTxBytesPhase2(tx(withField(input.bodyBytes, 3, horizon)), input.era, input.resolved, input.params, VIEW).failure;
+        expect(failure?.kind).toBe("CollectErrors");
+        expect(failure?.detail).toContain("TimeTranslationPastHorizon");
+        expect(failure?.isValid).toBe(true);
+        // no era history = the old linear clock, which accepts it (no regression on the ungated path)
+        expect(checkMempoolTxBytesPhase2(tx(input.bodyBytes), input.era, input.resolved, input.params).failure).toBeNull();
+    });
+});

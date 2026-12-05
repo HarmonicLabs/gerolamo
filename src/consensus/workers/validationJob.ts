@@ -2,6 +2,7 @@ import { applyExperimentalFromConfig } from "../hfc/experimental";
 import { evaluateShelleyBlockWithInputs, type BlockRuleOutcome } from "../rules/blockRulesPure";
 import type { ResolvedUtxo } from "../rules/resolvedUtxo";
 import type { EpochBodyParams } from "../epochParams";
+import type { EraHistoryView } from "../hfc/hfc";
 import { collectShelleyWitnesses } from "../rules/witnesses";
 import { MultiEraBlock } from "@harmoniclabs/cardano-ledger-ts";
 import { fromHex, toHex } from "@harmoniclabs/uint8array-utils";
@@ -366,6 +367,8 @@ export interface BlockRulesJob {
     genesisId?: number;
     /** See BlockRuleContext.phase; ahead-of-time jobs run "rules", the detached Plutus job "shadow". */
     phase?: "rules" | "shadow" | "both";
+    /** Plutus time translation built on the main thread (workers have no HFC singleton). */
+    eraHistory?: EraHistoryView | null;
     /** Date.now() when the main thread posted the job (latency accounting). */
     postedAt?: number;
 }
@@ -398,7 +401,7 @@ export async function runBlockRulesJob(job: BlockRulesJob): Promise<BlockRulesRe
         const t1 = performance.now();
         const outcome = await evaluateShelleyBlockWithInputs(
             meb,
-            { config: job.config, pool: null, params: job.params, genesis: job.genesis, slot: BigInt(job.slot), preVerified: job.preVerified, phase: job.phase ?? "both" },
+            { config: job.config, pool: null, params: job.params, genesis: job.genesis, slot: BigInt(job.slot), preVerified: job.preVerified, phase: job.phase ?? "both", eraHistory: job.eraHistory ?? null },
             { resolved: job.resolved, pools: job.pools, rewardBalances: job.rewardBalances ?? undefined, drepDelegated: job.drepDelegated ?? undefined, stakeRegistered: job.stakeRegistered ?? undefined, treasury: job.treasury ?? null, exactness: job.exactness ?? undefined },
         );
         return { outcome, parseMs: t1 - t0, evalMs: performance.now() - t1, queueMs, finishedAt: Date.now() };

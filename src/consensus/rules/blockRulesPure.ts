@@ -20,6 +20,7 @@ import type { UtxoRow } from "../../db/rulesQueries";
 import type { ValidationPool } from "../workers/ValidationPool";
 import { runWitnessVerifyJob, type WitnessItem } from "../workers/witnessJob";
 import { utxoRefOf, type ResolvedUtxo } from "./resolvedUtxo";
+import type { EraHistoryView } from "../hfc/hfc";
 import { extractLedgerTxOutMetadata } from "../../db/minibf/txOutMetadata";
 import { evaluateTxRules, type TxRuleParams } from "./txRules";
 import { unitsOf } from "./value";
@@ -49,6 +50,8 @@ export interface BlockRuleContext {
     byronParams?: ByronProtocolParameters | null;
     /** Byron: the block's `[era, block]` bytes, for the on-chain transaction sizes. */
     rawBlock?: Uint8Array | null;
+    /** Plutus time translation for the validity bounds; null/absent = the linear network clock. */
+    eraHistory?: EraHistoryView | null;
 }
 
 export interface BlockRuleOutcome {
@@ -448,7 +451,7 @@ export async function evaluateShelleyBlockWithInputs(block: MultiEraBlock, ctx: 
         // network = the slot-geometry name (preview/preprod/mainnet/custom) the job set, never config.network,
         // whose "testnet" is the address flag and normalises to preprod (bug 144).
         let res: ReturnType<typeof checkBlockTxPhase2>;
-        try { res = checkBlockTxPhase2({ era: block.era, bodyBytes, witnessSetBytes, resolved, params: ctx.params, markedInvalid, network: getEpochNetwork() }); }
+        try { res = checkBlockTxPhase2({ era: block.era, bodyBytes, witnessSetBytes, resolved, params: ctx.params, markedInvalid, network: getEpochNetwork(), eraHistory: ctx.eraHistory ?? null }); }
         catch (err) { out.plutus.skipped++; out.reports.push(`tx[${i}]: plutus phase 2 not evaluated: ${err instanceof Error ? err.message : String(err)}`); return; }
         const v = res.verdict;
         const n = res.result.redeemers.length;

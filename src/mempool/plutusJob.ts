@@ -13,6 +13,7 @@ import type { EpochBodyParams } from "../consensus/epochParams";
 import type { ResolvedUtxo } from "../consensus/rules/resolvedUtxo";
 import { checkMempoolTxPhase2 } from "../consensus/rules/phase2";
 import { setEpochNetwork } from "../utils/epochFromSlotCalculations";
+import type { EraHistoryView } from "../consensus/hfc/hfc";
 
 export interface MempoolPlutusJob {
     kind: "mempoolPlutus";
@@ -30,6 +31,8 @@ export interface MempoolPlutusJob {
     network: string;
     /** The epoch-geometry network name (preview / preprod / mainnet) for slot → POSIX time. */
     epochNetwork: string;
+    /** Era history for the validity bounds; null/absent = the linear epoch clock. */
+    eraHistory?: EraHistoryView | null;
 }
 
 /**
@@ -55,7 +58,7 @@ export async function runMempoolPlutusJob(job: MempoolPlutusJob): Promise<Mempoo
         setEpochNetwork(job.epochNetwork);
         const { failure } = checkMempoolTxPhase2({
             era: job.era, bodyBytes: job.bodyBytes, witnessSetBytes: job.witnessSetBytes, resolved: job.resolved, params: job.params,
-            markedInvalid: job.markedInvalid === true, network: job.epochNetwork,
+            markedInvalid: job.markedInvalid === true, network: job.epochNetwork, eraHistory: job.eraHistory ?? null,
         });
         const ms = performance.now() - t0;
         if (!failure) return { verdict: "passed", detail: null, evaluated: 1, ms };

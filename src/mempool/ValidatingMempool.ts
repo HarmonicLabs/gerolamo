@@ -22,6 +22,7 @@ import { logger } from "../utils/logger";
 import type { ResolvedUtxo } from "../consensus/rules/resolvedUtxo";
 import { collectShelleyWitnesses } from "../consensus/rules/witnesses";
 import { runWitnessVerifyJob } from "../consensus/workers/witnessJob";
+import { getHardForkHistory } from "../consensus/hfc/hfcNode";
 import type { ValidationPool } from "../consensus/workers/ValidationPool";
 import { outputLike, advanceResolved } from "../consensus/rules/blockRulesPure";
 import { utxoRefOf } from "../consensus/rules/resolvedUtxo";
@@ -409,6 +410,7 @@ export class ValidatingMempool {
         const job: MempoolPlutusJob = {
             kind: "mempoolPlutus", era: tx.era, tx: tx.bytes, bodyBytes: tx.bodyBytes, witnessSetBytes: tx.witnessSetBytes, markedInvalid: !tx.isValid,
             resolved, params: state.params, genesis: state.genesis, network: state.network, epochNetwork: this.opts.view.epochNetwork(),
+            eraHistory: this.tipSlot != null ? getHardForkHistory()?.eraHistory(this.tipSlot) ?? null : null,
         };
         try { return this.opts.pool ? await this.opts.pool.evaluateMempoolPlutus(job) : await runMempoolPlutusJob(job); }
         catch (err) { return { verdict: "unchecked", detail: err instanceof Error ? err.message : String(err), evaluated: 0, ms: 0 }; }

@@ -21,6 +21,8 @@ import { DBytes, DConstr, DInt, DK, DList, DMap, DPair, decodeData, encodeData, 
 import type { ResolvedUtxo } from "../rules/resolvedUtxo";
 
 export class ContextError extends Error {}
+/** The ledger's `TimeTranslationPastHorizon`: a validity bound lies outside the known era history (phase 1). */
+export class PastHorizonError extends ContextError {}
 const cerr = (m: string): never => { throw new ContextError(m); };
 
 // ── Data helpers ──
@@ -282,8 +284,8 @@ export interface ContextInput {
     bodyBytes: Uint8Array;
     witnessSetBytes: Uint8Array;
     resolved: Map<string, ResolvedUtxo>;
-    /** Slot → POSIX milliseconds (the network's era history). */
-    slotToPosixMs: (slot: bigint) => bigint;
+    /** Slot → POSIX milliseconds (the network's era history); null = `TimeTranslationPastHorizon`. */
+    slotToPosixMs: (slot: bigint) => bigint | null;
     /** Dijkstra sub-transaction index (key 23); undefined for the top-level transaction. */
     subTxIx?: number;
 }
@@ -449,7 +451,11 @@ export class TxContext {
         const datum = o.inlineDatum ? C(2, [decodeData(o.inlineDatum)]) : o.datumHash ? C(1, [B(o.datumHash)]) : C(0);
         return L([addr!, valueData(o.coin, o.assets), datum, o.refScriptHash ? Just(B(o.refScriptHash)) : NOTHING]);
     }
-    private posix(slot: bigint): bigint { return this.input.slotToPosixMs(slot); }
+    private posix(slot: bigint): bigint {
+        const ms = this.input.slotToPosixMs(slot);
+        if (ms === null) throw new PastHorizonError(`TimeTranslationPastHorizon: slot ${slot} is outside the known era history`);
+        return ms;
+    }
     private rangeData(lowerMs: bigint | undefined, upperMs: bigint | undefined): Data {
         // Lower bound inclusive. A finite upper bound is exclusive (`strictUpperBound`), except in
         // Alonzo/Babbage when it is the only bound (`PV1.to t`: inclusive); Conway always strict.

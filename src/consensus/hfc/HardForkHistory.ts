@@ -17,7 +17,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { logger } from "../../utils/logger";
 import { applyExperimentalFromConfig, configEnablesExperimentalHardForks, DIJKSTRA_HFC_ERA, lastReachableEra } from "./experimental";
-import { ERA_TRIGGER_MAJOR, HFC_ERAS, eraShape, reconstructSummary, type EraParams, type EraSummary, type GenesisGeometry, type Transition } from "./hfc";
+import { ERA_TRIGGER_MAJOR, HFC_ERAS, eraShape, reconstructSummary, type EraHistoryView, type EraParams, type EraSummary, type GenesisGeometry, type Transition } from "./hfc";
 
 const log = logger.child("hfc");
 
@@ -207,6 +207,16 @@ export class HardForkHistory {
     /** GetInterpreter summary for a ledger state whose tip is at `ledgerTipSlot`. */
     summary(ledgerTipSlot: bigint | null): EraSummary[] {
         return reconstructSummary(this.shape, this.starts, this.transitionAt(ledgerTipSlot));
+    }
+
+    /**
+     * Plutus slot→POSIX view as of the ledger tip; null until the history reaches the tip's era
+     * (no gate rather than a false one) or when the summary cannot be reconstructed.
+     */
+    eraHistory(ledgerTipSlot: bigint | null): EraHistoryView | null {
+        if (!this._ready) return null;
+        try { return { systemStartMs: BigInt(Date.parse(this.geometry.shelley.systemStart)), eras: this.summary(ledgerTipSlot) }; }
+        catch { return null; }
     }
 
     /** Summary whose current era never ends (slot/epoch arithmetic inside the known eras). */

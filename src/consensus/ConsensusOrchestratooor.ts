@@ -2827,6 +2827,7 @@ export class ConsensusOrchestrator {
                     params,
                     genesis: this.shelleyGenesisCache,
                     config: { network: getEpochNetwork() /* not config.network: src/config/<net>/config.json says "testnet" (bug 168) */, networkMagic: Number(this.config.networkMagic), byronGenesisFile: this.config.byronGenesisFile },
+                    eraHistory: getHardForkHistory()?.eraHistory(nextSlot) ?? null,
                     resolved: inputs.resolved,
                     pools: inputs.pools,
                     rewardBalances: inputs.rewardBalances ?? null,

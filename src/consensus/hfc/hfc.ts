@@ -158,6 +158,15 @@ export function slotToRelativeMs(summary: EraSummary[], slot: bigint): bigint | 
     return s.start.timePicos / 1_000_000_000n + (slot - s.start.slot) * s.params.slotLengthMs;
 }
 
+/** A network's era history as the Plutus time translation needs it. */
+export interface EraHistoryView { systemStartMs: bigint; eras: EraSummary[] }
+
+/** POSIX ms of `slot` in the era that contains it; null past the last era's end (`TimeTranslationPastHorizon`). */
+export function eraHistoryPosixMs(v: EraHistoryView, slot: bigint): bigint | null {
+    const ms = slotToRelativeMs(v.eras, slot);
+    return ms == null ? null : v.systemStartMs + ms;
+}
+
 /** A uint beyond 2^64 as a CBOR bignum (tag 2, minimal big-endian bytes), like the reference node. */
 function bigUInt(v: bigint): CborUInt {
     if (v < 1n << 64n) return new CborUInt(v);

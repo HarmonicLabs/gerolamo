@@ -18,6 +18,6 @@ Sections: **Decisions** (chosen, with the reason), **Dead ends** (tried, failed,
 
 
 ## Gotchas
-
+- 2026-12-05 · bakon · 2026-12-05 'certificates survive rollback' was stale for the LMDB store: the per-block diff is a generic before-image log and every cert writer uses it. Slice 27 is proof-only; the sqlite shadow journal is the real gap (slice 28).
 
 ## Open questions

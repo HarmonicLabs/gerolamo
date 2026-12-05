@@ -3529,9 +3529,10 @@ export async function applyByronTxPayload(
     }
 
     if (inputRefs.length > 0) {
-        const existingUtxos = await db`
-            SELECT utxo_ref, tx_out, tx_hash, address FROM utxo WHERE utxo_ref IN ${db(inputRefs)}
-        ` as any[];
+        // The ledger of record may be LMDB (ledgerSqlWrites off): a raw SQL lookup misses the
+        // genesis and serial UTxOs there, and the first Byron spend in a from-genesis mainnet
+        // run then fails. loadSpentRows reads the ledger first, then SQL.
+        const existingUtxos = await loadSpentRows(db, inputRefs);
         assertInputsPresent(inputRefs, existingUtxos, txId);
         for (const row of existingUtxos) {
             const utxo_ref = Array.isArray(row)

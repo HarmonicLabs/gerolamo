@@ -2,16 +2,18 @@
 
 > One slice = one branch = one PR.
 
-**Status:** ready
+**Status:** claimed
 **Size:** M
 **Depends on:** none
 
 ## Task
 
-The mainnet from-genesis replay halts in early Byron: a transaction spends an input that is not in the
-UTxO set, so the range pipeline resets and retries the same range forever. Fix the Byron output write /
-tx-id path so every output a Byron transaction creates is addressable by the canonical Byron tx id and
-the replay passes slot ~3,305 and continues.
+Fixed. The root cause was not the AVVM derivation (14,505 mainnet genesis outputs are keyed correctly,
+verified against `ByronAddress.fromRedeemPublicKey`): `applyByronTxPayload` looked spent UTxOs up with a
+raw `SELECT ... FROM utxo` on sqlite, which is empty when `ledgerSqlWrites` is off and the LMDB ledger
+holds the state. The first mainnet tx (slot 3313) spends the AVVM output `a12a839c…:0`, so the lookup
+missed it and the range pipeline retried forever. Fix: `loadSpentRows` (LMDB first, SQL fallback), the
+same helper the Shelley path uses.
 
 ## Evidence
 

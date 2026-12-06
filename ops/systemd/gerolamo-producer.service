@@ -6,9 +6,10 @@ Wants=network-online.target
 [Service]
 User=debian
 WorkingDirectory=/home/debian/gerolamo
-# Refuse to start while the Haskell producer may be running: two producers with the same opcert
-# must never overlap. Remove this check only after the Haskell node is decommissioned for good.
-ExecStartPre=/bin/sh -c '! pgrep -x cardano-node'
+# Refuse to start while any other producer may be running: two producers with the same opcert
+# must never overlap (the Haskell node, or an older Gerolamo instance started by hand).
+# Remove the cardano-node half only after the Haskell node is decommissioned for good.
+ExecStartPre=/bin/sh -c '! pgrep -x cardano-node && ! pgrep -x gerolamo-aot'
 # config-producer.json is the dry-run config with "dryRun": false (copy it on cutover day).
 ExecStart=/home/debian/gerolamo/gerolamo-aot start-gerolamo --network mainnet --config /home/debian/gerolamo/config-producer.json
 Restart=on-failure

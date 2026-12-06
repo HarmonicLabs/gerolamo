@@ -1,0 +1,22 @@
+[Unit]
+Description=Gerolamo mainnet producer (Bakon pool)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=debian
+WorkingDirectory=/home/debian/gerolamo
+# Refuse to start while the Haskell producer may be running: two producers with the same opcert
+# must never overlap. Remove this check only after the Haskell node is decommissioned for good.
+ExecStartPre=/bin/sh -c '! pgrep -x cardano-node'
+# config-producer.json is the dry-run config with "dryRun": false (copy it on cutover day).
+ExecStart=/home/debian/gerolamo/gerolamo-aot start-gerolamo --network mainnet --config /home/debian/gerolamo/config-producer.json
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+# SIGINT flushes the ledger/block stores on the way out; systemd's default SIGTERM is not enough.
+KillSignal=SIGINT
+TimeoutStopSec=90
+
+[Install]
+WantedBy=multi-user.target

@@ -14,6 +14,21 @@ On the Gerolamo VM (`/home/debian/gerolamo/keys/`): `hot.skey` (KES), `vrf.skey`
 Pick a slot that is **not** in the pool's own leader schedule (check `producer.leaderSlots`).
 Expected downtime is one restart plus peer reconnection: a few minutes.
 
+## What actually runs today (verified 2026-12-06)
+
+- bnode: the Haskell producer is `cnode.service` (`systemctl stop cnode`), socket
+  `/opt/cardano/cnode/sockets/node0.socket`, `cardano-cli` at `/home/bnode/.cabal/bin/cardano-cli`.
+- Gerolamo VM (`192.168.1.180`): the dry-run producer currently runs as
+  `./gerolamo-aot start-gerolamo --network mainnet --config /home/debian/gerolamo/config-producer-dryrun.json`
+  under a bare `bash -c` (no unit, no restart). Install `ops/systemd/gerolamo-producer.service` before
+  cutover: it refuses to start while a `cardano-node` process exists, restarts on failure and sends
+  SIGINT so the stores flush.
+  ```
+  sudo install -m 0644 ops/systemd/gerolamo-producer.service /etc/systemd/system/
+  sudo systemctl daemon-reload
+  cp config-producer-dryrun.json config-producer.json   # then set "dryRun": false
+  ```
+
 ## Steps
 
 1. Read the Haskell state and record it:

@@ -127,6 +127,35 @@ export async function* selectedChain(store: BlockStore, fromSlot: number, toSlot
     }
 }
 
+/**
+ * The selected chain walked down from its tip by prevHash: every volatile block first, then the
+ * chunk store by hash. Unlike `selectedChain`'s chunk iteration this cannot pick up a duplicate or
+ * orphan entry from a damaged chunk tail. Mainnet epoch 673, 2026-12-11: the torn tail at slots
+ * 204837714..204837792 (one zero-length entry, one duplicate, one orphan) was folded into the epoch
+ * nonce replay, the evolving nonce at the 672 boundary came out as 890060b7 instead of f54dc199 and
+ * every epoch-673 header failed its VRF check.
+ */
+export async function* selectedChainFromTip(store: BlockStore, minSlot: number): AsyncGenerator<BlockRecord> {
+    const tip = await selectedTip(store);
+    if (!tip) return;
+    let prev: Uint8Array | null = null;
+    for (const v of store.volatileChain(tip.hash)) {
+        if (v.slot < minSlot) return;
+        prev = v.prevHash;
+        yield { slot: v.slot, hash: v.hash, bytes: v.bytes, headerOffset: v.headerOffset, headerSize: v.headerSize, immutable: false };
+    }
+    const seen = new Set<string>();
+    while (prev) {
+        const key = hex(prev);
+        if (seen.has(key)) return;
+        seen.add(key);
+        const b = await store.byHash(prev);
+        if (!b || b.slot < minSlot) return;
+        yield b;
+        prev = prevHashOf(b.bytes);
+    }
+}
+
 /** The selected chain's newest `limit` blocks, newest first. */
 export async function recentOnSelectedChain(store: BlockStore, limit: number): Promise<BlockRecord[]> {
     const out: BlockRecord[] = [];

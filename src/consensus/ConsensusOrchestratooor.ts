@@ -4,7 +4,7 @@ import type { TicknResult } from "../utils/nonceEvolver";
 import { nonceFactsOf } from "../utils/nonceReplay";
 import { logger } from "../utils/logger";
 import type { BlockStore } from "../storage/blockStore";
-import { blockStoreMode, flushPrimaryBlockStore, noteSelectedTip } from "../storage/nodeBlockStore";
+import { blockStoreMode, flushPrimaryBlockStore, noteSelectedTip, primaryBlockStore } from "../storage/nodeBlockStore";
 import { getSelectedTipHash, rollbackSelectedTip, setSelectedTipHash, tipHashes } from "../storage/blockReads";
 import { prevHashOf } from "../storage/volatileStore";
 import { locateHeader } from "../storage/chunkFormat";
@@ -478,10 +478,21 @@ export class ConsensusOrchestrator {
     }
 
     private async replayStoredHeaders(evolver: NonceEvolver, fromSlot: number, toSlot: number): Promise<number> {
-        let n = 0;
         if (toSlot < fromSlot) return 0;
+        // Walk the selected chain down from its tip by prevHash: iterating the chunk store by slot
+        // also yields duplicate/orphan entries left by a torn chunk tail, and folding one extra
+        // block nonce corrupts the epoch nonce (mainnet epoch 673, 2026-12-11).
+        const store = primaryBlockStore();
+        const rows: Array<{ slot: number; block_data: Uint8Array }> = [];
+        if (store) {
+            for await (const b of blockReads.selectedChainFromTip(store, fromSlot)) if (b.slot <= toSlot) rows.push({ slot: b.slot, block_data: b.bytes });
+            rows.reverse();
+        } else {
+            for await (const row of storedBlocksInSlotRange(fromSlot, toSlot)) rows.push(row);
+        }
+        let n = 0;
         let pvEpoch = -1;
-        for await (const row of storedBlocksInSlotRange(fromSlot, toSlot)) {
+        for (const row of rows) {
             const f = nonceFactsOf(row);
             if (!f) continue;
             const e = Number(epochForSlot(f.slot));

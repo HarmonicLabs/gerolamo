@@ -2763,6 +2763,11 @@ export async function applyInvalidTransaction(
         }
         ledgerUtxoDel(refs); // the collateral leaves the LMDB UTxO set too (phase-2-invalid transaction)
         if (sqlLedgerWrites()) await db`DELETE FROM utxo WHERE utxo_ref IN ${db(refs)}`;
+        // The recent-outputs cache is consulted before the store (rulesQueries.getUtxoRowsByRefs):
+        // a recently created collateral input must not stay resolvable after its block, or the
+        // mempool revalidation keeps the is_valid:false entry and admission accepts it again after
+        // inclusion (report issue 4).
+        for (const ref of refs) recentOutputs.delete(ref);
     }
     const ret: any = body.collateralReturn;
     let returned = 0n;

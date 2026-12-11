@@ -2,6 +2,7 @@ import { settings } from "../config/settings";
 import type { BlockWitnessResult, HeaderValidationResult } from "./workers/validationJob";
 import type { TicknResult } from "../utils/nonceEvolver";
 import { nonceFactsOf } from "../utils/nonceReplay";
+import { checkEpochStartState, type EpochStartCheck } from "./nonceStartCheck";
 import { logger } from "../utils/logger";
 import type { BlockStore } from "../storage/blockStore";
 import { blockStoreMode, flushPrimaryBlockStore, noteSelectedTip, primaryBlockStore } from "../storage/nodeBlockStore";
@@ -289,6 +290,10 @@ export class ConsensusOrchestrator {
     /** Continuous UPDN+TICKN (phase 3). Lazy-init after genesis load. */
     private nonceEvolver: NonceEvolver | null = null;
     private nonceEvolverInit: Promise<void> | null = null;
+    /** Genesis the evolver is built from (shared by the startup epoch-start check). */
+    private shelleyGenesis: ShelleyGenesisConfig | null = null;
+    /** Result of the last epoch-start state check; surfaced in /metrics. */
+    nonceStartCheck: EpochStartCheck | null = null;
     /**
      * One promise chain per peer keeps that peer's batches in order while letting
      * peers parse/validate concurrently (verifier work used to sit on the primary's
@@ -346,6 +351,7 @@ export class ConsensusOrchestrator {
                     const genesis = (await getShelleyGenesisConfig(
                         this.config,
                     )) as ShelleyGenesisConfig;
+                    this.shelleyGenesis = genesis;
                     this.nonceEvolver = new NonceEvolver(genesis);
                     logger.debug(
                         `NonceEvolver ready (stabilityWindow=${this.nonceEvolver.getStabilityWindow()})`,
@@ -387,6 +393,30 @@ export class ConsensusOrchestrator {
             const shelleyStart = Number(shelleyStartEpoch());
             const start = epoch > shelleyStart ? await getEpochNonceStart(epoch) : null;
             if (start) {
+                // Startup self-check: replay epoch − 1 from its own start row and compare the derived
+                // etaV/etaC with the stored start state before trusting it. A torn chunk tail made the
+                // stored 672 state carry a wrong evolving nonce and only epoch 673's headers failed
+                // (mainnet 2026-12-11). record:false keeps the scratch replay from persisting TICKNs.
+                this.nonceStartCheck = await checkEpochStartState({
+                    epoch,
+                    readStart: (e) => getEpochNonceStart(e),
+                    readNonce: (e) => getEpochNonceState(e),
+                    firstSlotOf: (e) => Number(firstSlotOfEpoch(e)),
+                    makeEvolver: () => new NonceEvolver(this.shelleyGenesis!),
+                    replay: (ev, from, to) => this.replayStoredHeaders(ev, from, to, { record: false }),
+                });
+                if (this.nonceStartCheck.status === "mismatch") {
+                    logger.error(`Epoch ${epoch} stored start state disagrees with the chain replay (stored etaV ${this.nonceStartCheck.stored?.etaV?.slice(0, 16)}..., replay ${this.nonceStartCheck.replayed?.etaV.slice(0, 16)}...); rebuilding from epoch ${epoch - 1}`);
+                    const prevStart = await getEpochNonceStart(epoch - 1);
+                    const prevNonce = await getEpochNonceState(epoch - 1);
+                    if (prevStart?.startSlot != null && prevNonce) {
+                        evolver.bootstrap(epoch - 1, prevNonce.nonce_hex, { etaVHex: prevStart.etaVHex, etaCHex: prevStart.etaCHex, etaHHex: prevStart.labHex, atSlot: prevStart.startSlot });
+                        const n = await this.replayStoredHeaders(evolver, prevStart.startSlot + 1, tipSlot);
+                        logger.info(`NonceEvolver rebuilt from the epoch ${epoch - 1} start after the check failed: ${n} stored header(s) (now epoch ${evolver.getEpoch()})`);
+                        return;
+                    }
+                    logger.warn(`No epoch ${epoch - 1} start state to rebuild from; continuing with the stored state`);
+                }
                 // ηh carried into this epoch: the previous hash of the last block of epoch − 1.
                 const firstSlot = Number(firstSlotOfEpoch(epoch));
                 // A snapshot-imported state (import-state) is the evolver's state at start_slot,
@@ -477,7 +507,7 @@ export class ConsensusOrchestrator {
         evolver.setProtocolMajor(epoch, await this.protocolMajorForEpoch(epoch));
     }
 
-    private async replayStoredHeaders(evolver: NonceEvolver, fromSlot: number, toSlot: number): Promise<number> {
+    private async replayStoredHeaders(evolver: NonceEvolver, fromSlot: number, toSlot: number, opts: { record?: boolean } = {}): Promise<number> {
         if (toSlot < fromSlot) return 0;
         // Walk the selected chain down from its tip by prevHash: iterating the chunk store by slot
         // also yields duplicate/orphan entries left by a torn chunk tail, and folding one extra
@@ -501,7 +531,7 @@ export class ConsensusOrchestrator {
                 await this.primeEvolverProtocol(evolver, e);
             }
             const tickns = evolver.processBlock(f.slot, f.bnonce, f.prevHash);
-            for (const t of tickns) await this.recordTickn(t);
+            if (opts.record !== false) for (const t of tickns) await this.recordTickn(t);
             n++;
         }
         return n;

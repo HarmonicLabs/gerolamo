@@ -103,7 +103,7 @@ import { pruneLedgerJournal, setApplyBlock, withJournalingOff } from "../db/ledg
 import { blake2b_224 } from "@harmoniclabs/crypto";
 import { assertBlockRangeMatches } from "./blockRange";
 import { splitEraBlock } from "./bodyHash";
-import { clampMaxRangeBlocks, rangeSizeFor } from "./rangeSizing";
+import { clampMaxRangeBlocks, mayFlushThrottledPartial, rangeSizeFor } from "./rangeSizing";
 import { ByronObftState } from "./byron/ByronOBFT";
 import { ByronLedgerDriver, type ByronEraEnd, type ByronStep } from "./byron/ByronLedgerDriver";
 import { getByronGenesisConfig } from "../utils/paths";
@@ -2687,8 +2687,10 @@ export class ConsensusOrchestrator {
                     this.rangeFlushTimer = null;
                     if (this.rangeBuffer.length === 0) return;
                     // A quiet buffer while we throttle the stream is not a stall: the tail
-                    // fills as soon as room opens, so keep waiting rather than cut a small range.
-                    if (n >= 16 && this.throttlingHeaders()) { arm(); return; }
+                    // fills as soon as room opens, so keep waiting rather than cut a small range -
+                    // unless nothing is in flight to open that room (small k: the stream and the
+                    // scheduler can wait on each other forever; report issue 3).
+                    if (n >= 16 && this.throttlingHeaders() && !mayFlushThrottledPartial(n, true, this.scheduler?.stats() ?? null)) { arm(); return; }
                     // Flush the tail as one range, not one range per block: every range costs a
                     // verify job, a transaction commit and a rules-pipeline restart (preview: 680
                     // single-block ranges next to 150 full ones in four minutes).

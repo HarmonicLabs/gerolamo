@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { clampMaxRangeBlocks, rangeSizeFor } from "./rangeSizing";
+import { clampMaxRangeBlocks, mayFlushThrottledPartial, rangeSizeFor } from "./rangeSizing";
 
 describe("rangeSizeFor", () => {
     test("far behind the tip uses the configured maximum", () => {
@@ -32,5 +32,22 @@ describe("clampMaxRangeBlocks", () => {
         expect(clampMaxRangeBlocks(0)).toBe(128);
         expect(clampMaxRangeBlocks(1000)).toBe(256);
         expect(clampMaxRangeBlocks(64.7)).toBe(64);
+    });
+});
+
+describe("mayFlushThrottledPartial (report issue 3: k=10 sync stall)", () => {
+    test("an empty scheduler must flush the partial tail while the stream is throttled", () => {
+        // k=10: target 128, 49 pending headers, nothing in flight - the deadlock case
+        expect(mayFlushThrottledPartial(128, true, { inFlight: 0, queued: 0, awaitingApply: 0 })).toBe(true);
+        expect(mayFlushThrottledPartial(128, true, null)).toBe(true);
+    });
+    test("the existing optimization stays while the scheduler can still drain", () => {
+        expect(mayFlushThrottledPartial(128, true, { inFlight: 1, queued: 0, awaitingApply: 0 })).toBe(false);
+        expect(mayFlushThrottledPartial(128, true, { inFlight: 0, queued: 2, awaitingApply: 0 })).toBe(false);
+        expect(mayFlushThrottledPartial(128, true, { inFlight: 0, queued: 0, awaitingApply: 1 })).toBe(false);
+    });
+    test("small targets and an unthrottled stream never take this path", () => {
+        expect(mayFlushThrottledPartial(8, true, { inFlight: 0, queued: 0, awaitingApply: 0 })).toBe(false);
+        expect(mayFlushThrottledPartial(128, false, { inFlight: 0, queued: 0, awaitingApply: 0 })).toBe(false);
     });
 });

@@ -23,3 +23,23 @@ export function rangeSizeFor(tipSlot: bigint, slot: bigint, isByron: boolean, ma
     if (blocksBehind >= 8) return Math.min(max, 4);
     return 1;
 }
+
+/**
+ * Whether a throttled header stream may still hand its partial range buffer to BlockFetch.
+ *
+ * The tail normally waits while we throttle the stream ("the tail fills as soon as room opens"),
+ * but that assumes something is in flight to open the room. With a small security parameter the
+ * resume threshold can sit above an empty scheduler forever: at k=10, headerLookahead 10 and a
+ * 128-block target, 49 pending headers keep the stream paused while no range ever reaches
+ * BlockFetch - the node stays connected and adopts nothing (report issue 3, k=10 devnet). Flush the
+ * partial tail when nothing is in flight, queued or awaiting apply; the optimization stays for
+ * every case where the scheduler can still drain.
+ */
+export function mayFlushThrottledPartial(
+    target: number,
+    throttling: boolean,
+    scheduler: { inFlight: number; queued: number; awaitingApply: number } | null,
+): boolean {
+    if (target < 16 || !throttling) return false;
+    return scheduler === null || (scheduler.inFlight === 0 && scheduler.queued === 0 && scheduler.awaitingApply === 0);
+}

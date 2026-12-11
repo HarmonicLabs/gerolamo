@@ -397,15 +397,15 @@ export class ConsensusOrchestrator {
                 // etaV/etaC with the stored start state before trusting it. A torn chunk tail made the
                 // stored 672 state carry a wrong evolving nonce and only epoch 673's headers failed
                 // (mainnet 2026-12-11). record:false keeps the scratch replay from persisting TICKNs.
-                this.nonceStartCheck = await checkEpochStartState({
+                this.nonceStartCheck = settings().nonceStartCheck ? await checkEpochStartState({
                     epoch,
                     readStart: (e) => getEpochNonceStart(e),
                     readNonce: (e) => getEpochNonceState(e),
                     firstSlotOf: (e) => Number(firstSlotOfEpoch(e)),
                     makeEvolver: () => new NonceEvolver(this.shelleyGenesis!),
                     replay: (ev, from, to) => this.replayStoredHeaders(ev, from, to, { record: false }),
-                });
-                if (this.nonceStartCheck.status === "mismatch") {
+                }) : null;
+                if (this.nonceStartCheck?.status === "mismatch") {
                     logger.error(`Epoch ${epoch} stored start state disagrees with the chain replay (stored etaV ${this.nonceStartCheck.stored?.etaV?.slice(0, 16)}..., replay ${this.nonceStartCheck.replayed?.etaV.slice(0, 16)}...); rebuilding from epoch ${epoch - 1}`);
                     const prevStart = await getEpochNonceStart(epoch - 1);
                     const prevNonce = await getEpochNonceState(epoch - 1);

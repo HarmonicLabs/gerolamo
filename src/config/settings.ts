@@ -86,6 +86,7 @@ export const SETTINGS = {
     consensusMode: d<string>({ key: "consensus.mode", flag: "consensus-mode", kind: "enum", choices: ["praos", "genesis"], default: "praos", describe: "Consensus mode", was: ["GEROLAMO_CONSENSUS_MODE"], group: "Consensus" }),
     csj: d<boolean>({ key: "consensus.csj", flag: "csj", kind: "bool", default: true, describe: "ChainSync Jumping in genesis mode", was: ["GEROLAMO_CSJ"], group: "Consensus" }),
     deferVrf: d<boolean>({ key: "consensus.deferVrf", flag: "defer-vrf", kind: "bool", default: true, describe: "Defer VRF checks of epoch-boundary headers (off: hold them)", was: ["GEROLAMO_DEFER_VRF"], group: "Consensus" }),
+    nonceStartCheck: d<boolean>({ key: "consensus.nonceStartCheck", flag: "nonce-start-check", kind: "bool", default: true, describe: "Verify the stored epoch-start nonce state against the block store at startup (one epoch-1 header replay)", group: "Consensus" }),
     rulesAhead: d<boolean>({ key: "consensus.rulesAhead", flag: "rules-ahead", kind: "bool", default: true, describe: "Run ledger rules ahead in workers", was: ["GEROLAMO_RULES_AHEAD"], group: "Consensus" }),
     govRules: d<string>({ key: "consensus.govRules", flag: "gov-rules", kind: "enum", choices: ["strict", "report"], default: "strict", describe: "Governance rules: reject, or only report, violations", was: ["GEROLAMO_GOV_RULES"], group: "Consensus" }),
 

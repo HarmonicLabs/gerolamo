@@ -1,5 +1,6 @@
 import { settings } from "../config/settings";
 import { plutusPhase2Totals } from "../consensus/BlockBodyValidator";
+import { lastEpochStartCheck } from "../consensus/nonceStartCheck";
 import { equivocationStats } from "../consensus/equivocation";
 import { statsHtmlPage } from "./statsPage";
 import { govRuleSummary } from "../consensus/governance/govValidate";
@@ -234,6 +235,8 @@ async function buildMetricsPayload(
         /** "data" (outbound only) or "relay" (accepts inbound N2N). */
         role: resolveNodeRole(config),
         producer: getBlockProducer()?.stats() ?? null,
+        /** Epoch-start nonce state check from the last bootstrap (null before it ran). */
+        nonceStartCheck: lastEpochStartCheck(),
         /** Two different valid headers from one pool for one slot (consensus/equivocation.ts): totals and the newest pairs. */
         equivocations: equivocationStats(),
         recentBlocks: await recentBlocksCached(),

@@ -66,7 +66,7 @@ import {
     setTipListener,
     setPeersListener,
 } from "./liveEvents";
-import { blockStoreMode, getNodeBlockStore, primaryBlockStore, relayChainStoreOverride } from "../storage/nodeBlockStore";
+import { blockStoreMode, blockStoreMirrorFailures, getNodeBlockStore, primaryBlockStore, relayChainStoreOverride } from "../storage/nodeBlockStore";
 import { recentOnSelectedChain, getBlockBySlot as storeBlockBySlot, getBlockByHash as storeBlockByHash } from "../storage/blockReads";
 import type { BlockStore } from "../storage/blockStore";
 import { blockNoOf } from "../storage/volatileStore";
@@ -85,11 +85,11 @@ async function recentBlocksCached(): Promise<Array<{ slot: number; hash: string;
 }
 
 /** cardano-node-format block store status for the stats page (docs/PLAN_CHUNK_STORE.md). */
-async function blockStoreSummary(): Promise<{ mode: string; dir: string; chunks: number; immutableSlot: number | null; volatileBlocks: number; relayStore: string } | null> {
+async function blockStoreSummary(): Promise<{ mode: string; dir: string; chunks: number; immutableSlot: number | null; volatileBlocks: number; relayStore: string; mirrorFailures: number } | null> {
     const store = getNodeBlockStore();
     if (!store) return null;
     const tip = await store.immutableTip().catch(() => null);
-    return { mode: blockStoreMode(), dir: store.dir, chunks: store.chunks.chunks().length, immutableSlot: tip?.slot ?? null, volatileBlocks: store.volatile.size, relayStore: relayChainStoreOverride() ? "chunks" : "sqlite" };
+    return { mode: blockStoreMode(), dir: store.dir, chunks: store.chunks.chunks().length, immutableSlot: tip?.slot ?? null, volatileBlocks: store.volatile.size, relayStore: relayChainStoreOverride() ? "chunks" : "sqlite", mirrorFailures: blockStoreMirrorFailures() };
 }
 
 /**

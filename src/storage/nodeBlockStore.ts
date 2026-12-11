@@ -47,6 +47,17 @@ export function primaryBlockStore(): BlockStore | null {
     return storeMode === "primary" ? nodeStore : null;
 }
 
+let mirrorFailureCount = 0;
+
+/** A block-store write/promote failed: writes are not landing (surfaced as blockStore.mirrorFailures). */
+export function noteBlockStoreMirrorFailure(): number {
+    return ++mirrorFailureCount;
+}
+
+export function blockStoreMirrorFailures(): number {
+    return mirrorFailureCount;
+}
+
 export function resolveBlockStoreDir(config: NodeBlockStoreConfig): string | null {
     if (!settings().blockStore) return null;
     if (config.blockStoreDir?.trim()) return config.blockStoreDir.trim();

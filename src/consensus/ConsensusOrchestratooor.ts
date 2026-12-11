@@ -5,7 +5,7 @@ import { nonceFactsOf } from "../utils/nonceReplay";
 import { checkEpochStartState, type EpochStartCheck } from "./nonceStartCheck";
 import { logger } from "../utils/logger";
 import type { BlockStore } from "../storage/blockStore";
-import { blockStoreMode, flushPrimaryBlockStore, noteSelectedTip, primaryBlockStore } from "../storage/nodeBlockStore";
+import { blockStoreMode, flushPrimaryBlockStore, noteSelectedTip, primaryBlockStore, noteBlockStoreMirrorFailure } from "../storage/nodeBlockStore";
 import { getSelectedTipHash, rollbackSelectedTip, setSelectedTipHash, tipHashes } from "../storage/blockReads";
 import { prevHashOf } from "../storage/volatileStore";
 import { locateHeader } from "../storage/chunkFormat";
@@ -417,6 +417,8 @@ export class ConsensusOrchestrator {
                     }
                     logger.warn(`No epoch ${epoch - 1} start state to rebuild from; continuing with the stored state`);
                 }
+                if (this.nonceStartCheck?.status === "ok") logger.info(`Epoch ${epoch} start state verified against the chain (etaV ${this.nonceStartCheck.replayed?.etaV.slice(0, 16)}...)`);
+                else if (this.nonceStartCheck?.status === "skipped") logger.debug(`Epoch ${epoch} start state check skipped: ${this.nonceStartCheck.reason}`);
                 // ηh carried into this epoch: the previous hash of the last block of epoch − 1.
                 const firstSlot = Number(firstSlotOfEpoch(epoch));
                 // A snapshot-imported state (import-state) is the evolver's state at start_slot,
@@ -3549,7 +3551,10 @@ export class ConsensusOrchestrator {
             this.profile.add("blk.store", performance.now() - t0);
             if (r.promoted) logger.debug(`Block store: ${r.promoted} block(s) promoted into chunks, immutable slot ${r.immutableSlot}`);
         } catch (err) {
-            logger.warn(`Block store mirror failed (SQLite is primary; catch-up repairs it on restart): ${(err as Error).message}`);
+            const failures = noteBlockStoreMirrorFailure();
+            const msg = `Block store write failed (writes are not landing in the chunk store; a torn tail can corrupt the nonce replay): ${(err as Error).message}`;
+            if (failures === 1 || failures % 100 === 0) logger.error(`${msg} (failure ${failures})`);
+            else logger.debug(msg);
         }
     }
 

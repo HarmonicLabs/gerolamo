@@ -14,7 +14,24 @@ COPY vendor ./vendor
 COPY patches ./patches
 RUN bun install --frozen-lockfile --ignore-scripts
 
-FROM oven/bun:1.4.2
+FROM oven/bun:1.4.2 AS aot-build
+WORKDIR /app
+# The AOT compiler only exists in Bun canary; the binary is built here and copied into the `aot` image.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl ca-certificates python3 \
+ && curl -fsSL https://github.com/oven-sh/bun/releases/download/canary/bun-linux-x64.zip -o /tmp/bun.zip \
+ && python3 -m zipfile -e /tmp/bun.zip /tmp \
+ && chmod +x /tmp/bun-linux-x64/bun \
+ && rm -f /tmp/bun.zip \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json bun.lock tsconfig.json ./
+COPY vendor ./vendor
+COPY src ./src
+COPY scripts ./scripts
+RUN /tmp/bun-linux-x64/bun build --compile --aot ./src/index.ts --outfile /app/gerolamo-aot --asset package.json
+
+FROM oven/bun:1.4.2 AS image
 RUN apt-get update \
  && apt-get install -y --no-install-recommends liblmdb0 zstd ca-certificates curl tini \
  && rm -rf /var/lib/apt/lists/*
@@ -40,3 +57,10 @@ EXPOSE 3030 3001
 HEALTHCHECK --interval=60s --timeout=10s --start-period=30m --retries=5 \
   CMD curl -fsS "http://127.0.0.1:$(cat /data/.http-port 2>/dev/null || echo 3030)/health" > /dev/null || exit 1
 ENTRYPOINT ["/usr/bin/tini", "--", "gerolamo-entrypoint"]
+
+# AOT image: the same image plus the compiled binary, which the entrypoint runs instead of
+# `bun src/index.ts` (ENTRYPOINT, VOLUME, EXPOSE and HEALTHCHECK are inherited from `image`).
+#   docker build --target aot -t gerolamo:aot .
+FROM image AS aot
+COPY --from=aot-build /app/gerolamo-aot /app/gerolamo-aot
+ENV GEROLAMO_BIN=/app/gerolamo-aot

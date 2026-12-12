@@ -35,7 +35,19 @@ export interface EpochStartCheckDeps {
     replay: (evolver: NonceEvolver, fromSlot: number, toSlot: number) => Promise<number>;
 }
 
+let lastCheck: EpochStartCheck | null = null;
+
+/** The last check result (null before the first run); surfaced in /metrics. */
+export function lastEpochStartCheck(): EpochStartCheck | null {
+    return lastCheck;
+}
+
 export async function checkEpochStartState(deps: EpochStartCheckDeps): Promise<EpochStartCheck> {
+    lastCheck = await runEpochStartCheck(deps);
+    return lastCheck;
+}
+
+async function runEpochStartCheck(deps: EpochStartCheckDeps): Promise<EpochStartCheck> {
     const { epoch, readStart, readNonce, firstSlotOf, makeEvolver, replay } = deps;
     if (epoch <= 0) return { status: "skipped", epoch, reason: "no previous epoch" };
     const start = await readStart(epoch);

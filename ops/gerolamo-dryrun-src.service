@@ -1,0 +1,23 @@
+[Unit]
+Description=Gerolamo mainnet producer - dry run (BKN pool, fixed source build)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=debian
+Group=debian
+WorkingDirectory=/home/debian/gerolamo-src
+# No double forge: the Haskell BP, the old AOT binary and a manual source run must all be down.
+ExecStartPre=/bin/sh -c '! pgrep -x cardano-node && ! pgrep -x gerolamo-aot && ! pgrep -f "[s]rc/index.ts start-gerolamo"'
+ExecStart=/home/debian/.bun/bin/bun /home/debian/gerolamo-src/src/index.ts start-gerolamo --network mainnet --config /home/debian/gerolamo/config-producer-dryrun.json
+Restart=always
+RestartSec=10
+TimeoutStopSec=180
+KillSignal=SIGINT
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=gerolamo-src
+
+[Install]
+WantedBy=multi-user.target

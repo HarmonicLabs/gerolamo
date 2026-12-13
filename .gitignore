@@ -60,3 +60,4 @@ desktop/dist/
 
 # Docker host data directory (docker-compose.yml default)
 /data/
+tests/e2e/.wallet/

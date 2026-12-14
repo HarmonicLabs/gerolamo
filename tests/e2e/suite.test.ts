@@ -8,6 +8,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
+import { Cbor, CborArray, CborBytes, CborMap, CborTag, CborUInt } from "@harmoniclabs/cbor";
 import { fromHex } from "@harmoniclabs/uint8array-utils";
 import { addressBech32, encodeSignedTx, encodeTxBody, keyHash, loadSigningKey, signTxBody, txId } from "../../src/pool/operator";
 
@@ -92,7 +93,43 @@ describe.skipIf(SKIP)("Gerolamo preprod e2e", () => {
     }, 90_000);
     test.todo("Plutus always-succeeds: phase-2 valid, included in a block");
     test.todo("Plutus always-fails: phase-2 invalid, collateral spent, not in chain, resubmission after inclusion refused");
-    test.todo("inline datum roundtrip: the datum is served back by /utxo");
+    test("inline datum roundtrip: the datum is served back by /utxo", async () => {
+        const WALLET = process.env.E2E_SKEY_FILE ?? join(import.meta.dir, ".wallet", "payment.skey");
+        const ADDR = process.env.E2E_ADDRESS ?? "addr_test1vr42w3yxl7vq6ct343caqhs0rm7u0v8cw873h7vx7raxcmc7pqvau";
+        const key = loadSigningKey(WALLET, "PaymentSigningKeyShelley_ed25519");
+        const addrBytes = Uint8Array.from([0x60, ...keyHash(key.vkey)]);
+        const list = await get(`/api/v0/addresses/${ADDR}/utxos`);
+        const utxos: any[] = Array.isArray(list.body) ? list.body : [];
+        const u = utxos.map((x) => ({ x, lov: BigInt(x.amount.find((a: any) => a.unit === "lovelace").quantity) })).sort((a, b) => (b.lov > a.lov ? 1 : -1))[0];
+        expect(u).toBeDefined();
+        const datumHex = "d87980"; // Conway constructor 0 []
+        const outVal = 5_000_000n, fee = 200_000n;
+        const out0 = new CborMap([
+            { k: new CborUInt(0n), v: new CborBytes(addrBytes) },
+            { k: new CborUInt(1n), v: new CborUInt(outVal) },
+            { k: new CborUInt(2n), v: new CborArray([new CborUInt(1n), new CborTag(24, new CborBytes(fromHex(datumHex)))]) }, // inline datum
+        ]);
+        const out1 = new CborArray([new CborBytes(addrBytes), new CborUInt(u!.lov - outVal - fee)]);
+        const body = Cbor.encode(new CborMap([
+            { k: new CborUInt(0n), v: new CborTag(258, new CborArray([new CborArray([new CborBytes(fromHex(u!.x.tx_hash)), new CborUInt(BigInt(u!.x.output_index))])])) },
+            { k: new CborUInt(1n), v: new CborArray([out0, out1]) },
+            { k: new CborUInt(2n), v: new CborUInt(fee) },
+        ]));
+        const tx = encodeSignedTx(body, signTxBody(body, [key]));
+        const r = await submit(tx);
+        if (r.status !== 202) console.log("INLINE_DATUM_REJECTED:", r.text);
+        expect(r.status).toBe(202);
+        const newId = Buffer.from(txId(body)).toString("hex");
+        let seen: any = null;
+        for (let i = 0; i < 40 && !seen; i++) {
+            await new Promise((r) => setTimeout(r, 1500));
+            const b = await get(`/api/v0/addresses/${ADDR}/utxos`);
+            if (Array.isArray(b.body)) seen = b.body.find((x: any) => x.tx_hash === newId && x.output_index === 0);
+        }
+        expect(seen).not.toBeNull();
+        expect(seen.inline_datum).not.toBeNull();
+        expect(JSON.stringify(seen.inline_datum).toLowerCase()).toContain("d87980");
+    }, 90_000);
     test.todo("report datum triggers (d8 02, 5f 5f): refused with a datum decode reason");
     test("duplicate submission of an accepted tx is not applied twice", async () => {
         const WALLET = process.env.E2E_SKEY_FILE ?? join(import.meta.dir, ".wallet", "payment.skey");

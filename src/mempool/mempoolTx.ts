@@ -5,6 +5,7 @@
  *
  * The id is blake2b-256 of the body bytes as submitted (not of the whole transaction).
  */
+import { strictDatumError } from "./strictDatum";
 import { Cbor, CborArray, CborBytes, CborMap, CborTag, CborUInt, type CborObj } from "@harmoniclabs/cbor";
 import { ConwayTx, DijkstraTx } from "@harmoniclabs/cardano-ledger-ts";
 import { blake2b_256 } from "@harmoniclabs/crypto";
@@ -195,6 +196,8 @@ export function parseDijkstraMempoolTx(bytes: Uint8Array): MempoolTx {
 
 /** Era-aware parse: Dijkstra (era 8+) vs Conway (era 7 and below). Without an era, Conway is tried first. */
 export function parseMempoolTx(bytes: Uint8Array, era?: number): MempoolTx {
+    const strictBad = strictDatumError(bytes);
+    if (strictBad) throw new Error(`transaction refused: ${strictBad}`);
     if (era != null) return era >= 8 ? parseDijkstraMempoolTx(bytes) : parseConwayMempoolTx(bytes);
     try { return parseConwayMempoolTx(bytes); }
     catch (err) {

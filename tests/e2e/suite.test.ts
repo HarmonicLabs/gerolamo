@@ -70,8 +70,8 @@ describe.skipIf(SKIP)("Gerolamo preprod e2e", () => {
         const utxos: any[] = Array.isArray(list.body) ? list.body : [];
         const u = utxos.map((x) => ({ x, lov: BigInt(x.amount.find((a: any) => a.unit === "lovelace").quantity) })).sort((a, b) => (b.lov > a.lov ? 1 : -1))[0];
         expect(u).toBeDefined();
-        expect(u!.lov).toBeGreaterThan(5_000_000n);
-        const fee = 200_000n, out = 40_000_000n;
+        expect(u!.lov).toBeGreaterThan(6_000_000n);
+        const fee = 200_000n, out = 5_000_000n;
         const body = encodeTxBody({
             inputs: [{ txHash: fromHex(u!.x.tx_hash), index: u!.x.output_index }],
             outputs: [{ address: addrBytes, lovelace: out }, { address: addrBytes, lovelace: u!.lov - out - fee }],
@@ -94,5 +94,36 @@ describe.skipIf(SKIP)("Gerolamo preprod e2e", () => {
     test.todo("Plutus always-fails: phase-2 invalid, collateral spent, not in chain, resubmission after inclusion refused");
     test.todo("inline datum roundtrip: the datum is served back by /utxo");
     test.todo("report datum triggers (d8 02, 5f 5f): refused with a datum decode reason");
-    test.todo("duplicate submission of an accepted tx stays accepted once (mempool dedupe)");
+    test("duplicate submission of an accepted tx is not applied twice", async () => {
+        const WALLET = process.env.E2E_SKEY_FILE ?? join(import.meta.dir, ".wallet", "payment.skey");
+        const ADDR = process.env.E2E_ADDRESS ?? "addr_test1vr42w3yxl7vq6ct343caqhs0rm7u0v8cw873h7vx7raxcmc7pqvau";
+        const key = loadSigningKey(WALLET, "PaymentSigningKeyShelley_ed25519");
+        const addrBytes = Uint8Array.from([0x60, ...keyHash(key.vkey)]);
+        const list = await get(`/api/v0/addresses/${ADDR}/utxos`);
+        const utxos: any[] = Array.isArray(list.body) ? list.body : [];
+        const u = utxos.map((x) => ({ x, lov: BigInt(x.amount.find((a: any) => a.unit === "lovelace").quantity) })).sort((a, b) => (b.lov > a.lov ? 1 : -1))[0];
+        expect(u).toBeDefined();
+        const fee = 200_000n, out = 10_000_000n;
+        const body = encodeTxBody({
+            inputs: [{ txHash: fromHex(u!.x.tx_hash), index: u!.x.output_index }],
+            outputs: [{ address: addrBytes, lovelace: out }, { address: addrBytes, lovelace: u!.lov - out - fee }],
+            fee, certificates: [],
+        });
+        const tx = encodeSignedTx(body, signTxBody(body, [key]));
+        const newId = Buffer.from(txId(body)).toString("hex");
+        const first = await submit(tx);
+        expect(first.status).toBe(202);
+        const second = await submit(tx); // while in the mempool: idempotent (202) or refused (400), never a second admission
+        expect([202, 400]).toContain(second.status);
+        let count = 0;
+        for (let i = 0; i < 40; i++) {
+            await new Promise((r) => setTimeout(r, 1500));
+            const b = await get(`/api/v0/addresses/${ADDR}/utxos`);
+            if (Array.isArray(b.body)) count = b.body.filter((x: any) => x.tx_hash === newId && x.output_index === 0).length;
+            if (count > 0) break;
+        }
+        expect(count).toBe(1); // output 0 only: the tx was applied once
+        const after = await submit(tx); // after inclusion
+        expect(after.status).toBe(400);
+    }, 90_000);
 });

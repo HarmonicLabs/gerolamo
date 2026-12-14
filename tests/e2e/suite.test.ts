@@ -7,6 +7,9 @@
  *   E2E_URL=http://192.168.1.190:3050 bun test tests/e2e/suite.test.ts
  */
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { fromHex } from "@harmoniclabs/uint8array-utils";
+import { addressBech32, encodeSignedTx, encodeTxBody, keyHash, loadSigningKey, signTxBody, txId } from "../../src/pool/operator";
 
 const BASE = process.env.E2E_URL ?? "http://192.168.1.190:3050";
 const SKIP = process.env.E2E_SKIP === "1";
@@ -56,7 +59,37 @@ describe.skipIf(SKIP)("Gerolamo preprod e2e", () => {
     });
 
     // Funded cases - need a preprod signing key (E2E_SKEY_FILE) and a funded address.
-    test.todo("ADA transfer: 202, included in a block, output visible on /utxo");
+    test("ADA transfer: 202, included in a block, output visible on the address", async () => {
+        const WALLET = process.env.E2E_SKEY_FILE ?? join(import.meta.dir, ".wallet", "payment.skey");
+        const ADDR = process.env.E2E_ADDRESS ?? "addr_test1vr42w3yxl7vq6ct343caqhs0rm7u0v8cw873h7vx7raxcmc7pqvau";
+        const key = loadSigningKey(WALLET, "PaymentSigningKeyShelley_ed25519");
+        const addrBytes = Uint8Array.from([0x60, ...keyHash(key.vkey)]); // enterprise, testnet
+        expect(addressBech32(addrBytes)).toBe(ADDR);
+        const list = await get(`/api/v0/addresses/${ADDR}/utxos`);
+        expect(list.status).toBe(200);
+        const utxos: any[] = Array.isArray(list.body) ? list.body : [];
+        const u = utxos.map((x) => ({ x, lov: BigInt(x.amount.find((a: any) => a.unit === "lovelace").quantity) })).sort((a, b) => (b.lov > a.lov ? 1 : -1))[0];
+        expect(u).toBeDefined();
+        expect(u!.lov).toBeGreaterThan(5_000_000n);
+        const fee = 200_000n, out = 40_000_000n;
+        const body = encodeTxBody({
+            inputs: [{ txHash: fromHex(u!.x.tx_hash), index: u!.x.output_index }],
+            outputs: [{ address: addrBytes, lovelace: out }, { address: addrBytes, lovelace: u!.lov - out - fee }],
+            fee, certificates: [],
+        });
+        const tx = encodeSignedTx(body, signTxBody(body, [key]));
+        const r = await submit(tx);
+        expect(r.status).toBe(202);
+        const newId = Buffer.from(txId(body)).toString("hex");
+        let seen: any = null;
+        for (let i = 0; i < 40 && !seen; i++) {
+            await new Promise((r) => setTimeout(r, 1500));
+            const b = await get(`/api/v0/addresses/${ADDR}/utxos`);
+            if (Array.isArray(b.body)) seen = b.body.find((x: any) => x.tx_hash === newId && x.output_index === 0);
+        }
+        expect(seen).not.toBeNull();
+        expect(BigInt(seen.amount.find((a: any) => a.unit === "lovelace").quantity)).toBe(out);
+    }, 90_000);
     test.todo("Plutus always-succeeds: phase-2 valid, included in a block");
     test.todo("Plutus always-fails: phase-2 invalid, collateral spent, not in chain, resubmission after inclusion refused");
     test.todo("inline datum roundtrip: the datum is served back by /utxo");

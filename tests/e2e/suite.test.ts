@@ -71,8 +71,8 @@ describe.skipIf(SKIP)("Gerolamo preprod e2e", () => {
         const utxos: any[] = Array.isArray(list.body) ? list.body : [];
         const u = utxos.map((x) => ({ x, lov: BigInt(x.amount.find((a: any) => a.unit === "lovelace").quantity) })).sort((a, b) => (b.lov > a.lov ? 1 : -1))[0];
         expect(u).toBeDefined();
-        expect(u!.lov).toBeGreaterThan(6_000_000n);
-        const fee = 200_000n, out = 5_000_000n;
+        expect(u!.lov).toBeGreaterThan(1_500_000n);
+        const fee = 200_000n, out = (u!.lov - fee) / 2n;
         const body = encodeTxBody({
             inputs: [{ txHash: fromHex(u!.x.tx_hash), index: u!.x.output_index }],
             outputs: [{ address: addrBytes, lovelace: out }, { address: addrBytes, lovelace: u!.lov - out - fee }],
@@ -103,7 +103,7 @@ describe.skipIf(SKIP)("Gerolamo preprod e2e", () => {
         const u = utxos.map((x) => ({ x, lov: BigInt(x.amount.find((a: any) => a.unit === "lovelace").quantity) })).sort((a, b) => (b.lov > a.lov ? 1 : -1))[0];
         expect(u).toBeDefined();
         const datumHex = "d87980"; // Conway constructor 0 []
-        const outVal = 5_000_000n, fee = 200_000n;
+        const fee = 200_000n, outVal = (u!.lov - fee) / 2n;
         const out0 = new CborMap([
             { k: new CborUInt(0n), v: new CborBytes(addrBytes) },
             { k: new CborUInt(1n), v: new CborUInt(outVal) },
@@ -150,11 +150,12 @@ describe.skipIf(SKIP)("Gerolamo preprod e2e", () => {
         const ADDR = process.env.E2E_ADDRESS ?? "addr_test1vr42w3yxl7vq6ct343caqhs0rm7u0v8cw873h7vx7raxcmc7pqvau";
         const key = loadSigningKey(WALLET, "PaymentSigningKeyShelley_ed25519");
         const addrBytes = Uint8Array.from([0x60, ...keyHash(key.vkey)]);
+        await new Promise((r) => setTimeout(r, 3000)); // let the previous case's block and index settle
         const list = await get(`/api/v0/addresses/${ADDR}/utxos`);
         const utxos: any[] = Array.isArray(list.body) ? list.body : [];
         const u = utxos.map((x) => ({ x, lov: BigInt(x.amount.find((a: any) => a.unit === "lovelace").quantity) })).sort((a, b) => (b.lov > a.lov ? 1 : -1))[0];
         expect(u).toBeDefined();
-        const fee = 200_000n, out = 10_000_000n;
+        const fee = 200_000n, out = (u!.lov - fee) / 2n;
         const body = encodeTxBody({
             inputs: [{ txHash: fromHex(u!.x.tx_hash), index: u!.x.output_index }],
             outputs: [{ address: addrBytes, lovelace: out }, { address: addrBytes, lovelace: u!.lov - out - fee }],

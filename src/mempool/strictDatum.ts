@@ -47,14 +47,21 @@ function walk(bytes: Uint8Array): void {
         }
         throw new Error("bad argument");
     };
+    // Count one completed item in the enclosing container. A finished definite container is
+    // itself one item of its parent, so the loop keeps unwinding (audit slice 5: a nested definite
+    // container was popped without decrementing its parent, and an indefinite map counted only
+    // scalars, so a wide-head tag after an indefinite map bypassed the scan).
     const done = () => {
-        const f = stack[stack.length - 1];
-        if (!f) return;
-        if (f.rem !== null) {
-            f.rem--;
-            if (f.rem <= 0) stack.pop();
-        } else {
+        while (stack.length) {
+            const f = stack[stack.length - 1]!;
+            if (f.rem !== null) {
+                f.rem--;
+                if (f.rem > 0) return;
+                stack.pop();
+                continue;
+            }
             f.count++;
+            return;
         }
     };
 

@@ -1,0 +1,25 @@
+[Unit]
+Description=Gerolamo mainnet producer (BKN pool, fixed source build)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=debian
+Group=debian
+WorkingDirectory=/home/debian/gerolamo-src
+# No double forge with the same opcert: the Haskell BP, the old AOT binaries and any other
+# source run must all be down before this starts.
+ExecStartPre=/bin/sh -c '! pgrep -x cardano-node && ! pgrep -x gerolamo-aot && ! pgrep -f "[s]rc/index.ts start-gerolamo"'
+ExecStart=/home/debian/.bun/bin/bun /home/debian/gerolamo-src/src/index.ts start-gerolamo --network mainnet --chain-selection praos --config /home/debian/gerolamo/config-producer.json
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+# SIGINT flushes the ledger and block stores on the way out.
+KillSignal=SIGINT
+TimeoutStopSec=180
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=gerolamo-producer
+
+[Install]
+WantedBy=multi-user.target

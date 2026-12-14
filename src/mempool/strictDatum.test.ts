@@ -33,4 +33,9 @@ describe("strictDatumError", () => {
         const outer = Buffer.concat([Buffer.from([0xd8, 0x18, 0x58, inner.length]), inner]);
         expect(strictDatumError(Uint8Array.from(outer))).toContain("wide head");
     });
+
+    test("audit slice 5 regression: an indefinite map before a wide-head inline datum does not bypass the scan", () => {
+        // 82 bf ... ff = definite array holding an indefinite map; d8 18 44 d8 02 41 01 = tag 24 inline datum with a wide-head tag 2
+        expect(strictDatumError(Uint8Array.from(Buffer.from("82bf008101ffd81844d8024101", "hex")))).toContain("wide head");
+    });
 });

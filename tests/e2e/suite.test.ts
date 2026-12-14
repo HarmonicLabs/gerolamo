@@ -130,7 +130,21 @@ describe.skipIf(SKIP)("Gerolamo preprod e2e", () => {
         expect(seen.inline_datum).not.toBeNull();
         expect(JSON.stringify(seen.inline_datum).toLowerCase()).toContain("d87980");
     }, 90_000);
-    test.todo("report datum triggers (d8 02, 5f 5f): refused with a datum decode reason");
+    test("report datum triggers are refused at decode; the controls decode and fail later", async () => {
+        const TRIGGERS = ["84a300d90102818258206c1838b4090a3cb7a667f2651b1e8c3d816d4c1d29133d56b23966a684092513181b0182a300581d60767ba196a72b73dcbd10eee3df2890ceeb69aa25b0019c5c32599fe1011a000dbeb6028201d81844d802410182581d60767ba196a72b73dcbd10eee3df2890ceeb69aa25b0019c5c32599fe11a000cf58a021a0002893da100d9010281825820adbccd3e446f4c6fc9d5b1bb4016f68b05ffd71e25683196f1667a91f29cf2f8584068f63a8169fd72836ec63916ca778f09a08fe777a6cf3b0d11548cb4a6a8a38686058fc92a3dc32f5d3a6a340108470e91e80e3d4ce438a05c97bbdee8086502f5f6", "84a300d90102818258206c1838b4090a3cb7a667f2651b1e8c3d816d4c1d29133d56b23966a684092513181e0182a300581d60767ba196a72b73dcbd10eee3df2890ceeb69aa25b0019c5c32599fe1011a000dbeb6028201d818445f5fffff82581d60767ba196a72b73dcbd10eee3df2890ceeb69aa25b0019c5c32599fe11a000cf58a021a0002893da100d9010281825820adbccd3e446f4c6fc9d5b1bb4016f68b05ffd71e25683196f1667a91f29cf2f858403b44a22cafd64b4cafb91f404f35997b258fc29fa364192b22c62ec83be878bca95076a9ce18626530ba02fb6e989bef77713acb6ea93af174275ac101109204f5f6"];
+        const CONTROLS = ["84a300d90102818258208e6d8e088de08f829765869f86d8be52c9d784cea710a39aa123f980c1646b540a0182a300581d60767ba196a72b73dcbd10eee3df2890ceeb69aa25b0019c5c32599fe1011a000dade0028201d81843c2410182581d60767ba196a72b73dcbd10eee3df2890ceeb69aa25b0019c5c32599fe11a000cf5b6021a000288e5a100d9010281825820adbccd3e446f4c6fc9d5b1bb4016f68b05ffd71e25683196f1667a91f29cf2f858400be92fcdcef02edfa645785854676ab694919a24c48b040841e9a6b763c8314ef4edae7b965c3e5c4d210f81aa267de2de81261855424549df8154f459c4070df5f6", "84a300d901028182582019a28416cc2545e73abdc7232e188a303a1f1ad77e33b48ddc8ae7cb9b63862c18220182a300581d60767ba196a72b73dcbd10eee3df2890ceeb69aa25b0019c5c32599fe1011a000dade0028201d818435f40ff82581d60767ba196a72b73dcbd10eee3df2890ceeb69aa25b0019c5c32599fe11a000cf58a021a00028911a100d9010281825820adbccd3e446f4c6fc9d5b1bb4016f68b05ffd71e25683196f1667a91f29cf2f85840522555b7c7dd131a3b0b746fcdf34c6b099dacf7ee735a26e65cb52f581a122075402acb8153b8dceeb648fa1ece263a3afff4c770f1abcb4312d4cf5e5c2909f5f6"];
+        const post = (hex: string) => submit(Uint8Array.from(Buffer.from(hex, "hex")));
+        for (const h of TRIGGERS) {
+            const r = await post(h);
+            expect(r.status).toBe(400);
+            expect(r.text.toLowerCase()).toContain("undecodable"); // strictDatum: wide head / nested indefinite chunk
+        }
+        for (const h of CONTROLS) {
+            const r = await post(h);
+            expect(r.status).toBe(400);
+            expect(r.text.toLowerCase()).not.toContain("undecodable"); // decoded; refused later (inputs not on preprod)
+        }
+    });
     test("duplicate submission of an accepted tx is not applied twice", async () => {
         const WALLET = process.env.E2E_SKEY_FILE ?? join(import.meta.dir, ".wallet", "payment.skey");
         const ADDR = process.env.E2E_ADDRESS ?? "addr_test1vr42w3yxl7vq6ct343caqhs0rm7u0v8cw873h7vx7raxcmc7pqvau";

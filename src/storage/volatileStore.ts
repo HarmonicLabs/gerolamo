@@ -15,6 +15,7 @@ import { existsSync } from "node:fs";
 import { mkdir, open as openFile, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { cborItemLength, locateHeader } from "./chunkFormat";
+import { acquireWriterLock } from "./dirLock";
 
 export interface VolatileBlock {
     hash: Uint8Array;
@@ -54,6 +55,7 @@ export interface VolatileStoreOptions {
 const FILE_RE = /^blocks-(\d+)\.dat$/;
 
 export class VolatileStore {
+    private lockRelease: (() => Promise<void>) | null = null;
     readonly dir: string;
     readonly blocksPerFile: number;
     readonly readOnly: boolean;
@@ -76,8 +78,14 @@ export class VolatileStore {
         if (!opts.readOnly) await mkdir(dir, { recursive: true });
         else if (!existsSync(dir)) return new VolatileStore(dir, opts);
         const store = new VolatileStore(dir, opts);
+        if (!opts.readOnly) store.lockRelease = await acquireWriterLock(dir);
         await store.replay();
         return store;
+    }
+
+    /** Release the writer lock (the process exit also removes it). */
+    async close(): Promise<void> {
+        if (this.lockRelease) { await this.lockRelease(); this.lockRelease = null; }
     }
 
     get size(): number {

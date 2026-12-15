@@ -33,6 +33,7 @@ import {
     relativeSlot,
     type SecondaryEntry,
 } from "./chunkFormat";
+import { acquireWriterLock } from "./dirLock";
 
 export interface StoredBlock {
     slot: number;
@@ -74,6 +75,8 @@ export interface ChunkStoreOptions {
 }
 
 export class ChunkStore {
+    /** Cross-process writer lock release; null for read-only opens. */
+    private lockRelease: (() => Promise<void>) | null = null;
     readonly dir: string;
     readonly chunkSlots: number;
     private readonly cache = new Map<number, ChunkIndex>();
@@ -99,6 +102,7 @@ export class ChunkStore {
     static async open(dir: string, opts: ChunkStoreOptions): Promise<ChunkStore> {
         const store = new ChunkStore(dir, opts);
         if (!store.readOnly) await mkdir(dir, { recursive: true });
+        if (!store.readOnly) store.lockRelease = await acquireWriterLock(dir);
         await store.scan();
         if (!store.readOnly) await store.recoverTail();
         if (store.hashIndexPath !== false && !store.readOnly) await store.openHashIndex();
@@ -563,6 +567,7 @@ export class ChunkStore {
     /** Finalise the open chunk when the store is closed at a chunk boundary (optional). */
     async close(): Promise<void> {
         /* files are synced per append; nothing to flush */
+        if (this.lockRelease) { await this.lockRelease(); this.lockRelease = null; }
     }
 }
 

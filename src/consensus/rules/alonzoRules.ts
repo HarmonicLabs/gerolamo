@@ -84,7 +84,7 @@ export interface AlonzoRuleInput {
 
 const hex = (h: any): string => String(h?.toString?.() ?? h ?? "").toLowerCase();
 
-function paymentCredOf(address: string): { kind: "key" | "script" | "byron"; hash: string } | null {
+export function paymentCredOf(address: string): { kind: "key" | "script" | "byron"; hash: string } | null {
     const a = parseStoredAddress(address);
     if (!a) return null;
     if (a instanceof ByronAddress) return { kind: "byron", hash: toHex(a.rootHash) };

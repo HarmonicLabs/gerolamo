@@ -10,7 +10,7 @@
  */
 import type { MultiEraBlock } from "@harmoniclabs/cardano-ledger-ts";
 import type { ByronProtocolParameters } from "../byron/byronUpdateCodec";
-import { effectiveRedeemers, evaluateAlonzoRules } from "./alonzoRules";
+import { effectiveRedeemers, evaluateAlonzoRules, paymentCredOf } from "./alonzoRules";
 import { outputAddressString } from "../../utils/byronAddressString";
 import { fromHex, toHex } from "@harmoniclabs/uint8array-utils";
 import { blake2b_256 } from "@harmoniclabs/crypto";
@@ -31,6 +31,7 @@ import { BlockRefScriptSize, checkHeaderProtVer, checkValidityInterval, rewardAc
 import { checkDijkstraBlock, dijkstraBlockAuxDataBytes, dijkstraRefScriptParams, isDijkstraEra, rewardMapEntries, subBodiesOf, subTransactionReads, subTransactionsOf } from "./dijkstraRules";
 import { requiredWitnesses } from "./requiredSigners";
 import { blockAuxDataBytes } from "./scriptDataHash";
+import { hashData } from "@harmoniclabs/plutus-data";
 
 export interface BlockRuleContext {
     config: any;
@@ -566,6 +567,20 @@ export async function evaluateShelleyBlockWithInputs(block: MultiEraBlock, ctx: 
                 for (const p of sw?.problems ?? []) out.failures.push(`tx[${i}].sub[${j}]: ${p}`);
                 const missingIns = ((sb.inputs ?? []) as any[]).map(utxoRefOf).filter((r): r is string => !!r && !resolved.has(r));
                 if (missingIns.length) out.failures.push(`tx[${i}].sub[${j}]: spends ${missingIns.length} input(s) not in the UTxO set: ${missingIns.slice(0, 2).join(", ")}`);
+                // SUBLEDGER required datum (Dingo dijkstra_required_datum_test): an input locked by a
+                // Plutus script that carries a datum hash needs that datum in the sub-transaction's
+                // own witness set - the top-level datums do not satisfy it.
+                const childDatums = new Set<string>();
+                for (const d of ((st?.witnessSet?.datums ?? []) as any[])) { try { childDatums.add(toHex(hashData(d))); } catch { /* unhashable: the ledger decoder rejects it */ } }
+                for (const r of ((sb.inputs ?? []) as any[]).map(utxoRefOf).filter((x): x is string => !!x)) {
+                    const u = resolved.get(r);
+                    if (!u) continue;
+                    const pc = paymentCredOf(u.address);
+                    if (pc?.kind !== "script") continue;
+                    if (u.inlineDatumCbor) continue;
+                    const dh = u.datumHash?.toLowerCase();
+                    if (dh && !childDatums.has(dh)) out.failures.push(`tx[${i}].sub[${j}]: input ${r} needs datum ${dh.slice(0, 12)}… in the sub-transaction's witness set`);
+                }
                 const subSink = { failures: [] as string[], reports: [] as string[] };
                 checkValidityInterval(subSink, block.era, sb, ctx.slot);
                 const req = requiredWitnesses(sb, resolved);

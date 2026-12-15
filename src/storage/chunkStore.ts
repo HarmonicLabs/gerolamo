@@ -536,6 +536,13 @@ export class ChunkStore {
                 await this.recoverTail();
             }
         }
+        // The hash index is append-only and resumes from its maxSlot: entries for the removed blocks
+        // would stay and re-promoted slots at or below maxSlot would never be re-added. Drop the file
+        // so the next access rebuilds it from the remaining chunks.
+        if (this.hashIndexPath !== false) {
+            this.hashIndex = null;
+            await unlink(this.hashIndexPath).catch(() => {});
+        }
         return removed;
     }
 

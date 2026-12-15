@@ -338,10 +338,17 @@ export class ChunkStore {
         let offsets: number[] = [0];
         let secBytes = new Uint8Array(0);
         if (existsSync(priPath)) {
-            try {
-                offsets = decodePrimary(await Bun.file(priPath).bytes());
-            } catch {
+            const priBytes = await Bun.file(priPath).bytes();
+            if (priBytes.length === 0) {
                 offsets = [0];
+            } else {
+                try {
+                    offsets = decodePrimary(priBytes);
+                } catch (e) {
+                    // An unreadable primary must never truncate the chunk to nothing (that would destroy
+                    // every block of the last chunk): refuse to open instead of "repairing" it away.
+                    throw new Error(`chunk ${chunkNo}: unreadable primary index (${priBytes.length} bytes) - refusing to truncate the chunk (${(e as Error).message})`);
+                }
             }
         }
         if (existsSync(secPath)) secBytes = await Bun.file(secPath).bytes();

@@ -196,7 +196,12 @@ export class VolatileStore {
         const path = join(this.dir, `blocks-${this.currentFile}.dat`);
         const fh = await openFile(path, "a");
         try {
-            await fh.write(bytes);
+            let off = 0;
+            while (off < bytes.length) {
+                const n = (await fh.write(bytes, off, bytes.length - off)).bytesWritten;
+                if (!(n > 0)) throw new Error(`volatile put: short write (${off}/${bytes.length} bytes)`);
+                off += n;
+            }
             if (this.syncPolicy === "block") await fh.sync();
         } finally {
             await fh.close();

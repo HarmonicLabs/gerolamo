@@ -505,13 +505,13 @@ export async function evaluateShelleyBlockWithInputs(block: MultiEraBlock, ctx: 
         if (invalid.has(i)) {
             // Phase-2 failure marked by the block producer: the collateral is consumed
             // (and the collateral return produced) instead of the inputs and outputs.
-            if (isDijkstraEra(block.era)) {
-                const a = evaluateAlonzoRules({ era: block.era, collateralOnly: true, body, witnessSet: wits[i], resolved, plutusScripts: new Set(), nativeScripts: new Set(), params });
-                for (const f of a.failures) out.failures.push(`tx[${i}]: ${f}`);
-            } else if (phase !== "shadow") {
+            if (phase !== "shadow") {
                 // Bug 534: cardano-ledger runs the whole UTXOW / UTXO rule for a transaction marked invalid (inputs,
                 // fee, value conservation, validity interval, witnesses, outputs, collateral); only LEDGER's
                 // withdrawal / treasury checks, CERTS and GOV are skipped. Before, only collateral was checked here.
+                // Audit slice 2: Dijkstra (is_valid=false) used to run collateral rules only; Dingo's
+                // dijkstra_validity_scoping_test classifies the whole tx-level rule set as always-run for
+                // an invalid Dijkstra transaction, and only the semantic rules as valid-only (isValid).
                 const bodyLen = sliceLength(body), witLen = sliceLength(wits[i]);
                 const auxDataBytes = aux[i] ? auxBytesOf(i) : null;
                 const auxLen = aux[i] ? (auxDataBytes?.length ?? null) : 1;

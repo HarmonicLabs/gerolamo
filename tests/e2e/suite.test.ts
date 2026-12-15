@@ -102,7 +102,7 @@ describe.skipIf(SKIP)("Gerolamo preprod e2e", () => {
         const utxos: any[] = Array.isArray(list.body) ? list.body : [];
         const u = utxos.map((x) => ({ x, lov: BigInt(x.amount.find((a: any) => a.unit === "lovelace").quantity) })).sort((a, b) => (b.lov > a.lov ? 1 : -1))[0];
         expect(u).toBeDefined();
-        const fee = 200_000n, lockVal = 3_000_000n;
+        const fee = 200_000n, lockVal = u!.lov > 6_000_000n ? 3_000_000n : (u!.lov - fee) / 2n;
         const scriptHash = fromHex(PLUTUS_V2_ALWAYS_SUCCEEDS.addressHash);
         const scriptAddr = Uint8Array.from([0x70, ...scriptHash]); // enterprise script (testnet)
         // tx1: lock an output at the script address with an inline datum
@@ -186,7 +186,7 @@ describe.skipIf(SKIP)("Gerolamo preprod e2e", () => {
         const utxos: any[] = Array.isArray(list.body) ? list.body : [];
         const u = utxos.map((x) => ({ x, lov: BigInt(x.amount.find((a: any) => a.unit === "lovelace").quantity) })).sort((a, b) => (b.lov > a.lov ? 1 : -1))[0];
         expect(u).toBeDefined();
-        const fee = 200_000n, lockVal = 3_000_000n;
+        const fee = 200_000n, lockVal = u!.lov > 6_000_000n ? 3_000_000n : (u!.lov - fee) / 2n;
         const scriptHash = fromHex(PLUTUS_V2_ALWAYS_FAILS.addressHash);
         const scriptAddr = Uint8Array.from([0x70, ...scriptHash]); // enterprise script (testnet)
         // tx1: lock an output at the always-fails script address with an inline datum

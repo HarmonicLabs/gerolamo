@@ -141,8 +141,26 @@ export class ChunkStore {
         const offsets = decodePrimary(pri);
         const filled = filledRelativeSlots(offsets);
         const n = Math.floor(sec.length / SECONDARY_ENTRY_SIZE);
+        const raw: SecondaryEntry[] = [];
+        for (let i = 0; i < n; i++) raw.push(decodeSecondaryEntry(sec, i, filled[i] === 0));
+        // Keep only the valid prefix. A torn write leaves zero-length, duplicate-slot or orphan
+        // entries at the tail, and an index that trusts them serves garbage and lets the last one
+        // become the tip (the 2026-12-11 nonce incident). A block's bytes are
+        // [blockOffset, next.blockOffset) (or the file end for the last entry): the extent must be
+        // non-zero and hold the header, and non-EBB slots must strictly increase.
         const entries: SecondaryEntry[] = [];
-        for (let i = 0; i < n; i++) entries.push(decodeSecondaryEntry(sec, i, filled[i] === 0));
+        let lastSlot = -1;
+        for (let i = 0; i < n; i++) {
+            const e = raw[i]!;
+            const end = i + 1 < n ? raw[i + 1]!.blockOffset : chunkFileBytes;
+            if (e.blockOffset < 0 || end <= e.blockOffset) break;
+            if (e.headerSize <= 0 || e.headerOffset < 0 || e.headerOffset + e.headerSize > end - e.blockOffset) break;
+            if (!e.isEbb) {
+                if (e.slotOrEbb <= lastSlot) break;
+                lastSlot = e.slotOrEbb;
+            }
+            entries.push(e);
+        }
         // The index covers the chunk file up to the end of its last entry; beyond that is a torn write.
         const chunkBytes = entries.length ? chunkFileBytes : 0;
         return { chunkNo, offsets, entries, chunkBytes };

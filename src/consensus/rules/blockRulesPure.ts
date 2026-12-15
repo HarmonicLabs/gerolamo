@@ -32,6 +32,7 @@ import { checkDijkstraBlock, dijkstraBlockAuxDataBytes, dijkstraRefScriptParams,
 import { requiredWitnesses } from "./requiredSigners";
 import { blockAuxDataBytes } from "./scriptDataHash";
 import { hashData } from "@harmoniclabs/plutus-data";
+import { Cbor } from "@harmoniclabs/cbor";
 
 export interface BlockRuleContext {
     config: any;
@@ -580,6 +581,20 @@ export async function evaluateShelleyBlockWithInputs(block: MultiEraBlock, ctx: 
                     if (u.inlineDatumCbor) continue;
                     const dh = u.datumHash?.toLowerCase();
                     if (dh && !childDatums.has(dh)) out.failures.push(`tx[${i}].sub[${j}]: input ${r} needs datum ${dh.slice(0, 12)}… in the sub-transaction's witness set`);
+                }
+                // SUBLEDGER child metadata binding (Dingo dijkstra_child_metadata_test): the child body's
+                // aux data hash must match the hash of the child's own auxiliary data; the top-level
+                // metadata does not satisfy a child hash, and metadata without a hash is rejected too.
+                const rawChildHash = (sb as any)?.auxDataHash;
+                const childAuxHash = rawChildHash != null ? (typeof rawChildHash === "string" ? rawChildHash : String(rawChildHash.toString?.() ?? "")).toLowerCase() : null;
+                const childAux: any = (st as any)?.auxiliaryData ?? (st as any)?.auxData ?? null;
+                if (childAuxHash) {
+                    let h: string | null = null;
+                    try { h = Buffer.from(blake2b_256(typeof childAux?.toCborBytes === "function" ? childAux.toCborBytes() : Cbor.encode(childAux?.toCborObj?.() ?? childAux))).toString("hex"); } catch { h = null; }
+                    if (!childAux) out.failures.push(`tx[${i}].sub[${j}]: aux data hash ${childAuxHash.slice(0, 12)}… without child metadata`);
+                    else if (h !== childAuxHash) out.failures.push(`tx[${i}].sub[${j}]: child metadata does not match its aux data hash ${childAuxHash.slice(0, 12)}…`);
+                } else if (childAux) {
+                    out.failures.push(`tx[${i}].sub[${j}]: child metadata without an aux data hash`);
                 }
                 const subSink = { failures: [] as string[], reports: [] as string[] };
                 checkValidityInterval(subSink, block.era, sb, ctx.slot);

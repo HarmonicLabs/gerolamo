@@ -99,7 +99,8 @@ export class LocalTxSubmitHost {
         }
         const mempool = getMempool();
         if (!mempool) {
-            this.sendBytes(await appendUnvalidated(tx.bytes));
+            // Fail closed (audit slice 5): no validating mempool, no admission.
+            this.sendBytes(rejectMessageBytes([LedgerF.mempoolFailure("validating mempool unavailable")], submittedEra));
             return;
         }
         try {

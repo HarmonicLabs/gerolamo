@@ -133,7 +133,9 @@ export class TxSubmissionResponder {
 
 function defaultAdmit(): ((bytes: Uint8Array, source: string) => Promise<{ ok: boolean; reason?: string }>) | null {
     const mp = getMempool();
-    if (!mp) return null;
+    // Fail closed (audit slice 5): without the validating mempool every inbound tx is refused; the
+    // unvalidated SharedMempool append path is never used for peer traffic.
+    if (!mp) return async () => ({ ok: false, reason: "validating mempool unavailable" });
     return async (bytes, source) => {
         const r = await mp.addTx(bytes, `n2n ${source}`);
         return r.ok ? { ok: true } : { ok: false, reason: r.reasons.slice(0, 3).join("; ") };

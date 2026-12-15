@@ -330,7 +330,7 @@ export async function start(flags: Record<string, unknown> = {}) {
     // false` in the config keeps the old parse-only store.
     if ((config as any).mempool?.validate !== false) {
         try { await initMempool(config); }
-        catch (err) { logger.error("Validating mempool failed to start (transactions are stored unvalidated):", err); }
+        catch (err) { logger.error("Validating mempool failed to start - transaction admission and unvalidated forging are refused (fail-closed):", err); }
     }
     logger.info("Starting peer manager...");
 

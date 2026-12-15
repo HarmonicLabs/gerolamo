@@ -1269,21 +1269,15 @@ export function createHttpPeerManager(): {
         async submitTx({ txCbor }: { txCbor: Uint8Array }) {
             // Validating mempool: the ledger rules decide, and hot peers pull the tx from it.
             const vm = getMempool();
-            if (vm) {
-                const r = await vm.addTx(txCbor, "http");
-                emitMempool();
-                const m = vm.measures();
-                return { status: r.ok ? "success" : `rejected: ${r.reasons.slice(0, 3).join("; ")}`, nTxs: m.txCount, availableSpace: Math.max(0, m.bytes.capacity - m.bytes.size) };
+            if (!vm) {
+                // Fail closed (audit slice 5): without the validating mempool nothing is admitted; the
+                // unvalidated shared pool is never fed from the HTTP API.
+                return { status: "rejected: validating mempool unavailable", nTxs: 0, availableSpace: 0 };
             }
-            const peer = getPeerAccessor().pickHotPeer();
-            if (!peer) {
-                throw new Error("No hot peer available for tx submit");
-            }
-            // The mempool is shared by every peer connection; any hot peer's client
-            // appends to it, and every hot peer serves it on TxSubmission requests.
-            const r = await peer.submitToSharedMempool(txCbor);
+            const r = await vm.addTx(txCbor, "http");
             emitMempool();
-            return { status: String(r.status), nTxs: Number(r.nTxs), availableSpace: Number(r.aviableSpace) };
+            const m = vm.measures();
+            return { status: r.ok ? "success" : `rejected: ${r.reasons.slice(0, 3).join("; ")}`, nTxs: m.txCount, availableSpace: Math.max(0, m.bytes.capacity - m.bytes.size) };
         },
         getGovernorSnapshot: () => getGovernorSnapshot(),
         getBestPeerTipSlot: () => getBestPeerTipSlot(),

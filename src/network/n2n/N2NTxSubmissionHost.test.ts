@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { toHex } from "@harmoniclabs/uint8array-utils";
-import { TxSubmissionResponder } from "./N2NTxSubmissionHost";
+import { TxSubmissionResponder, defaultValidate } from "./N2NTxSubmissionHost";
 import { encodeInit, encodeReplyTxIds, encodeReplyTxs, parseTxSubmissionMessages } from "../txSubmissionCodec";
 import { buildWithMinFee, generateKeyPair, txId } from "../../pool/operator";
 
@@ -20,9 +20,19 @@ class FakeMempool {
 }
 
 describe("inbound tx-submission responder", () => {
+
+// The responder's default admission is fail-closed (no validating mempool -> refuse). These two
+// tests exercise the fetch/validate/append path, so they pass an admit backed by the fake pool.
+const admitTo = (mp: FakeMempool) => async (bytes: Uint8Array) => {
+    const v = await defaultValidate(bytes);
+    if (!v.ok) return { ok: false, reason: v.reason };
+    await mp.append(v.hash, bytes);
+    return { ok: true };
+};
+
     test("init → blocking id request; announced ids we lack are fetched, validated and appended; acknowledged next round", async () => {
         const mempool = new FakeMempool();
-        const r = new TxSubmissionResponder({ mempool, era: () => 6, window: 5 });
+        const r = new TxSubmissionResponder({ mempool, era: () => 6, window: 5, admit: admitTo(mempool) });
         const a = sampleTx(1), b = sampleTx(2);
         mempool.txs.set(toHex(b.hash), b.bytes); // already held: must not be requested
 
@@ -45,7 +55,7 @@ describe("inbound tx-submission responder", () => {
 
     test("a body that does not hash to a requested id, a malformed body and an oversized announcement are rejected", async () => {
         const mempool = new FakeMempool();
-        const r = new TxSubmissionResponder({ mempool, era: () => 6, window: 3, maxTxBytes: 16_384 });
+        const r = new TxSubmissionResponder({ mempool, era: () => 6, window: 3, maxTxBytes: 16_384, admit: admitTo(mempool) });
         await r.receive(encodeInit());
         const a = sampleTx(3), c = sampleTx(4);
         const out = await r.receive(encodeReplyTxIds(6, [{ hash: a.hash, size: a.bytes.length }, { hash: c.hash, size: 20_000 }]));

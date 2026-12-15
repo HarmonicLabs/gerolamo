@@ -8,7 +8,9 @@
  */
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { Cbor, CborArray, CborBytes, CborMap, CborTag, CborUInt } from "@harmoniclabs/cbor";
+import { Cbor, CborArray, CborBytes, CborMap, CborSimple, CborTag, CborUInt } from "@harmoniclabs/cbor";
+import { PLUTUS_V2_ALWAYS_FAILS, PLUTUS_V2_ALWAYS_SUCCEEDS } from "./fixtures/plutus-v2";
+import { costModelArrays, expectedScriptDataHash } from "../../src/consensus/rules/scriptDataHash";
 import { fromHex } from "@harmoniclabs/uint8array-utils";
 import { addressBech32, encodeSignedTx, encodeTxBody, keyHash, loadSigningKey, signTxBody, txId } from "../../src/pool/operator";
 
@@ -91,8 +93,189 @@ describe.skipIf(SKIP)("Gerolamo preprod e2e", () => {
         expect(seen).not.toBeNull();
         expect(BigInt(seen.amount.find((a: any) => a.unit === "lovelace").quantity)).toBe(out);
     }, 90_000);
-    test.todo("Plutus always-succeeds: phase-2 valid, included in a block");
-    test.todo("Plutus always-fails: phase-2 invalid, collateral spent, not in chain, resubmission after inclusion refused");
+    test("Plutus always-succeeds: phase-2 valid, included in a block", async () => {
+        const WALLET = process.env.E2E_SKEY_FILE ?? join(import.meta.dir, ".wallet", "payment.skey");
+        const ADDR = process.env.E2E_ADDRESS ?? "addr_test1vr42w3yxl7vq6ct343caqhs0rm7u0v8cw873h7vx7raxcmc7pqvau";
+        const key = loadSigningKey(WALLET, "PaymentSigningKeyShelley_ed25519");
+        const addrBytes = Uint8Array.from([0x60, ...keyHash(key.vkey)]);
+        const list = await get(`/api/v0/addresses/${ADDR}/utxos`);
+        const utxos: any[] = Array.isArray(list.body) ? list.body : [];
+        const u = utxos.map((x) => ({ x, lov: BigInt(x.amount.find((a: any) => a.unit === "lovelace").quantity) })).sort((a, b) => (b.lov > a.lov ? 1 : -1))[0];
+        expect(u).toBeDefined();
+        const fee = 200_000n, lockVal = 3_000_000n;
+        const scriptHash = fromHex(PLUTUS_V2_ALWAYS_SUCCEEDS.addressHash);
+        const scriptAddr = Uint8Array.from([0x70, ...scriptHash]); // enterprise script (testnet)
+        // tx1: lock an output at the script address with an inline datum
+        const out0 = new CborMap([
+            { k: new CborUInt(0n), v: new CborBytes(scriptAddr) },
+            { k: new CborUInt(1n), v: new CborUInt(lockVal) },
+            { k: new CborUInt(2n), v: new CborArray([new CborUInt(1n), new CborTag(24, new CborBytes(fromHex("d87980")))]) },
+        ]);
+        const out1 = new CborArray([new CborBytes(addrBytes), new CborUInt(u!.lov - lockVal - fee)]);
+        const body1 = Cbor.encode(new CborMap([
+            { k: new CborUInt(0n), v: new CborTag(258, new CborArray([new CborArray([new CborBytes(fromHex(u!.x.tx_hash)), new CborUInt(BigInt(u!.x.output_index))])])) },
+            { k: new CborUInt(1n), v: new CborArray([out0, out1]) },
+            { k: new CborUInt(2n), v: new CborUInt(fee) },
+        ]));
+        const r1 = await submit(encodeSignedTx(body1, signTxBody(body1, [key])));
+        if (r1.status !== 202) console.log("PLUTUS_LOCK_REJECTED:", r1.text);
+        expect(r1.status).toBe(202);
+        const tx1Id = Buffer.from(txId(body1)).toString("hex");
+        let lockOut: any = null;
+        for (let i = 0; i < 80 && !lockOut; i++) {
+            await new Promise((r) => setTimeout(r, 1500));
+            const b = await get(`/api/v0/txs/${tx1Id}/utxos`);
+            if (b.status === 200) lockOut = (b.body as any).outputs?.find((o: any) => o.output_index === 0);
+        }
+        expect(lockOut).not.toBeNull();
+        expect(lockOut.address).toBe(addressBech32(scriptAddr));
+        expect(lockOut.inline_datum).toBe("d87980");
+        // tx2: spend the script output with the always-succeeds V2 script + redeemer
+        const fee2 = 250_000n;
+        const redeemers = new CborMap([{
+            k: new CborArray([new CborUInt(0n), new CborUInt(0n)]), // [tag=spend, index 0]
+            v: new CborArray([Cbor.parse(fromHex("d87980")), new CborArray([new CborUInt(500_000n), new CborUInt(200_000_000n)])]),
+        }]);
+        const ws2 = new CborMap([
+            { k: new CborUInt(5n), v: redeemers },
+            { k: new CborUInt(6n), v: new CborTag(258, new CborArray([new CborBytes(fromHex(PLUTUS_V2_ALWAYS_SUCCEEDS.cborHex))])) },
+        ]);
+        const ws2Bytes = Cbor.encode(ws2);
+        const prm = await get("/api/v0/epochs/latest/parameters");
+        const models = costModelArrays(prm.body); // cost_models_raw arrays (named dicts fail the V2 conversion)
+        const sdh = expectedScriptDataHash({ witnessSetBytes: ws2Bytes, languages: new Set([2 as const]), models });
+        expect(sdh.hash).not.toBeNull();
+        // collateral: the second-largest wallet UTxO; the collateral owner signs the tx
+        const coll = utxos.map((x) => ({ x, lov: BigInt(x.amount.find((a: any) => a.unit === "lovelace").quantity) }))
+            .filter((c) => c.x.tx_hash !== u!.x.tx_hash || c.x.output_index !== u!.x.output_index).sort((a, b) => (b.lov > a.lov ? 1 : -1))[0];
+        expect(coll).toBeDefined();
+        const body2 = Cbor.encode(new CborMap([
+            { k: new CborUInt(0n), v: new CborTag(258, new CborArray([new CborArray([new CborBytes(fromHex(tx1Id)), new CborUInt(0n)])])) },
+            { k: new CborUInt(1n), v: new CborArray([new CborArray([new CborBytes(addrBytes), new CborUInt(lockVal - fee2)])]) },
+            { k: new CborUInt(2n), v: new CborUInt(fee2) },
+            { k: new CborUInt(11n), v: new CborBytes(fromHex(sdh.hash!)) },
+            { k: new CborUInt(13n), v: new CborTag(258, new CborArray([new CborArray([new CborBytes(fromHex(coll!.x.tx_hash)), new CborUInt(BigInt(coll!.x.output_index))])])) },
+        ]));
+        const ws2Full = new CborMap([
+            { k: new CborUInt(0n), v: new CborTag(258, new CborArray(signTxBody(body2, [key]).map((w) => new CborArray([new CborBytes(w.vkey), new CborBytes(w.signature)])))) },
+            { k: new CborUInt(5n), v: redeemers },
+            { k: new CborUInt(6n), v: new CborTag(258, new CborArray([new CborBytes(fromHex(PLUTUS_V2_ALWAYS_SUCCEEDS.cborHex))])) },
+        ]);
+        const tx2 = Cbor.encode(new CborArray([Cbor.parse(body2), ws2Full, new CborSimple(true), new CborSimple(null)]));
+        const r2 = await submit(tx2);
+        if (r2.status !== 202) console.log("PLUTUS_SPEND_REJECTED:", r2.text);
+        expect(r2.status).toBe(202);
+        const tx2Id = Buffer.from(txId(body2)).toString("hex");
+        let outSeen: any = null;
+        for (let i = 0; i < 80 && !outSeen; i++) {
+            await new Promise((r) => setTimeout(r, 1500));
+            const b = await get(`/api/v0/addresses/${ADDR}/utxos`);
+            if (Array.isArray(b.body)) outSeen = b.body.find((x: any) => x.tx_hash === tx2Id && x.output_index === 0);
+        }
+        expect(outSeen).not.toBeNull();
+        expect(BigInt(outSeen.amount.find((a: any) => a.unit === "lovelace").quantity)).toBe(lockVal - fee2);
+        const spent = await get(`/api/v0/txs/${tx1Id}/utxos`);
+        expect((spent.body as any).outputs.find((o: any) => o.output_index === 0).consumed_by_tx).toBe(tx2Id);
+    }, 300_000);
+    test("Plutus always-fails: phase-2 invalid, collateral spent, script output unspent, resubmission after inclusion refused", async () => {
+        const WALLET = process.env.E2E_SKEY_FILE ?? join(import.meta.dir, ".wallet", "payment.skey");
+        const ADDR = process.env.E2E_ADDRESS ?? "addr_test1vr42w3yxl7vq6ct343caqhs0rm7u0v8cw873h7vx7raxcmc7pqvau";
+        const key = loadSigningKey(WALLET, "PaymentSigningKeyShelley_ed25519");
+        const addrBytes = Uint8Array.from([0x60, ...keyHash(key.vkey)]);
+        const list = await get(`/api/v0/addresses/${ADDR}/utxos`);
+        const utxos: any[] = Array.isArray(list.body) ? list.body : [];
+        const u = utxos.map((x) => ({ x, lov: BigInt(x.amount.find((a: any) => a.unit === "lovelace").quantity) })).sort((a, b) => (b.lov > a.lov ? 1 : -1))[0];
+        expect(u).toBeDefined();
+        const fee = 200_000n, lockVal = 3_000_000n;
+        const scriptHash = fromHex(PLUTUS_V2_ALWAYS_FAILS.addressHash);
+        const scriptAddr = Uint8Array.from([0x70, ...scriptHash]); // enterprise script (testnet)
+        // tx1: lock an output at the always-fails script address with an inline datum
+        const out0 = new CborMap([
+            { k: new CborUInt(0n), v: new CborBytes(scriptAddr) },
+            { k: new CborUInt(1n), v: new CborUInt(lockVal) },
+            { k: new CborUInt(2n), v: new CborArray([new CborUInt(1n), new CborTag(24, new CborBytes(fromHex("d87980")))]) },
+        ]);
+        const out1 = new CborArray([new CborBytes(addrBytes), new CborUInt(u!.lov - lockVal - fee)]);
+        const body1 = Cbor.encode(new CborMap([
+            { k: new CborUInt(0n), v: new CborTag(258, new CborArray([new CborArray([new CborBytes(fromHex(u!.x.tx_hash)), new CborUInt(BigInt(u!.x.output_index))])])) },
+            { k: new CborUInt(1n), v: new CborArray([out0, out1]) },
+            { k: new CborUInt(2n), v: new CborUInt(fee) },
+        ]));
+        const r1 = await submit(encodeSignedTx(body1, signTxBody(body1, [key])));
+        if (r1.status !== 202) console.log("PLUTUS_FAILS_LOCK_REJECTED:", r1.text);
+        expect(r1.status).toBe(202);
+        const tx1Id = Buffer.from(txId(body1)).toString("hex");
+        let lockOut: any = null;
+        for (let i = 0; i < 80 && !lockOut; i++) {
+            await new Promise((r) => setTimeout(r, 1500));
+            const b = await get(`/api/v0/txs/${tx1Id}/utxos`);
+            if (b.status === 200) lockOut = (b.body as any).outputs?.find((o: any) => o.output_index === 0);
+        }
+        expect(lockOut).not.toBeNull();
+        expect(lockOut.address).toBe(addressBech32(scriptAddr));
+        expect(lockOut.inline_datum).toBe("d87980");
+        // tx2: spend the script output with the always-fails script, marked is_valid=false.
+        // Collateral is the smallest clean wallet UTxO (no collateral return: the ledger takes it).
+        const fee2 = 250_000n, needColl = (fee2 * 150n + 99n) / 100n;
+        const redeemers = new CborMap([{
+            k: new CborArray([new CborUInt(0n), new CborUInt(0n)]), // [tag=spend, index 0]
+            v: new CborArray([Cbor.parse(fromHex("d87980")), new CborArray([new CborUInt(500_000n), new CborUInt(200_000_000n)])]),
+        }]);
+        const ws2 = new CborMap([
+            { k: new CborUInt(5n), v: redeemers },
+            { k: new CborUInt(6n), v: new CborTag(258, new CborArray([new CborBytes(fromHex(PLUTUS_V2_ALWAYS_FAILS.cborHex))])) },
+        ]);
+        const prm = await get("/api/v0/epochs/latest/parameters");
+        const models = costModelArrays(prm.body);
+        const sdh = expectedScriptDataHash({ witnessSetBytes: Cbor.encode(ws2), languages: new Set([2 as const]), models });
+        expect(sdh.hash).not.toBeNull();
+        const walletList = await get(`/api/v0/addresses/${ADDR}/utxos`);
+        const walletUtxos: any[] = Array.isArray(walletList.body) ? walletList.body : [];
+        const coll = walletUtxos.map((x) => ({ x, lov: BigInt(x.amount.find((a: any) => a.unit === "lovelace").quantity) }))
+            .filter((c) => c.lov >= needColl).sort((a, b) => (a.lov > b.lov ? 1 : -1))[0];
+        expect(coll).toBeDefined();
+        const body2 = Cbor.encode(new CborMap([
+            { k: new CborUInt(0n), v: new CborTag(258, new CborArray([new CborArray([new CborBytes(fromHex(tx1Id)), new CborUInt(0n)])])) },
+            { k: new CborUInt(1n), v: new CborArray([new CborArray([new CborBytes(addrBytes), new CborUInt(lockVal - fee2)])]) },
+            { k: new CborUInt(2n), v: new CborUInt(fee2) },
+            { k: new CborUInt(11n), v: new CborBytes(fromHex(sdh.hash!)) },
+            { k: new CborUInt(13n), v: new CborTag(258, new CborArray([new CborArray([new CborBytes(fromHex(coll!.x.tx_hash)), new CborUInt(BigInt(coll!.x.output_index))])])) },
+        ]));
+        const ws2Full = new CborMap([
+            { k: new CborUInt(0n), v: new CborTag(258, new CborArray(signTxBody(body2, [key]).map((w) => new CborArray([new CborBytes(w.vkey), new CborBytes(w.signature)])))) },
+            { k: new CborUInt(5n), v: redeemers },
+            { k: new CborUInt(6n), v: new CborTag(258, new CborArray([new CborBytes(fromHex(PLUTUS_V2_ALWAYS_FAILS.cborHex))])) },
+        ]);
+        const tx2 = Cbor.encode(new CborArray([Cbor.parse(body2), ws2Full, new CborSimple(false), new CborSimple(null)]));
+        const r2 = await submit(tx2);
+        if (r2.status !== 202) console.log("PLUTUS_FAILS_SPEND_REJECTED:", r2.text);
+        expect(r2.status).toBe(202); // is_valid=false + failing script: admitted, then included as invalid
+        const tx2Id = Buffer.from(txId(body2)).toString("hex");
+        let included: any = null, collGone = false;
+        for (let i = 0; i < 80 && !(included && collGone); i++) {
+            await new Promise((r) => setTimeout(r, 1500));
+            if (!included) {
+                const b = await get(`/api/v0/txs/${tx2Id}`);
+                if (b.status === 200) included = b.body;
+            }
+            if (!collGone) {
+                const w = await get(`/api/v0/addresses/${ADDR}/utxos`);
+                if (Array.isArray(w.body)) collGone = !w.body.some((x: any) => x.tx_hash === coll!.x.tx_hash && x.output_index === coll!.x.output_index);
+            }
+        }
+        expect(included).not.toBeNull();
+        expect(included.valid_contract).toBe(false);
+        expect(collGone).toBe(true);
+        // the ledger takes the collateral and does not apply the transaction:
+        // the script UTxO stays unspent and the regular output is never created
+        const after = await get(`/api/v0/txs/${tx1Id}/utxos`);
+        expect((after.body as any).outputs.find((o: any) => o.output_index === 0).consumed_by_tx).toBeNull();
+        const walletAfter = await get(`/api/v0/addresses/${ADDR}/utxos`);
+        expect(Array.isArray(walletAfter.body)).toBe(true);
+        expect(walletAfter.body.some((x: any) => x.tx_hash === tx2Id && x.output_index === 0)).toBe(false);
+        const again = await submit(tx2);
+        expect(again.status).toBe(400);
+    }, 300_000);
     test("inline datum roundtrip: the datum is served back by /utxo", async () => {
         const WALLET = process.env.E2E_SKEY_FILE ?? join(import.meta.dir, ".wallet", "payment.skey");
         const ADDR = process.env.E2E_ADDRESS ?? "addr_test1vr42w3yxl7vq6ct343caqhs0rm7u0v8cw873h7vx7raxcmc7pqvau";

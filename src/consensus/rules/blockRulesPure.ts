@@ -539,12 +539,13 @@ export async function evaluateShelleyBlockWithInputs(block: MultiEraBlock, ctx: 
             }
             // Bug 535: BBODY's maxBlockExUnits sums every transaction of the block, invalid ones included
             // (cardano-ledger Alonzo `validateExUnits`: foldMap getTotalExUnits over all txs)
-            for (const rd of effectiveRedeemers((wits[i]?.redeemers ?? []) as any[], Number(block.era))) {
+            const invSubReds: any[] = isDijkstraEra(block.era) ? subTransactionsOf(body).flatMap((st: any) => (st?.witnessSet?.redeemers ?? []) as any[]) : [];
+            for (const rd of effectiveRedeemers([...((wits[i]?.redeemers ?? []) as any[]), ...invSubReds], Number(block.era))) {
                 blockMem += BigInt(rd.execUnits?.mem ?? 0);
                 blockSteps += BigInt(rd.execUnits?.steps ?? rd.execUnits?.cpu ?? 0);
             }
             // …and its scripts must really fail (UTXOS: ValidationTagMismatch otherwise)
-            if (phase2Here && block.era >= 5 && ((wits[i]?.redeemers ?? []) as any[]).length > 0) runPhase2(i, true);
+            if (phase2Here && block.era >= 5 && (((wits[i]?.redeemers ?? []) as any[]).length > 0 || invSubReds.length > 0)) runPhase2(i, true);
             const txHashHex = String(body.hash?.toString?.() ?? "").toLowerCase();
             const ret = body.collateralReturn ? outputLike(body.collateralReturn) : null;
             blockRefScripts.add(body, true, txHashHex, ret ? [ret] : []);
@@ -600,12 +601,15 @@ export async function evaluateShelleyBlockWithInputs(block: MultiEraBlock, ctx: 
         });
         for (const f of r.failures) out.failures.push(`tx[${i}]: ${f}`);
         for (const f of r.reports) out.reports.push(`tx[${i}]: ${f}`);
-        for (const rd of effectiveRedeemers((wits[i]?.redeemers ?? []) as any[], Number(block.era))) {
+        // Dijkstra sub-transactions carry their own witness sets and redeemers (key 23); the phase-2
+        // contexts and the block ex-unit totals must include them (audit slice 2 SUBLEDGER).
+        const subReds: any[] = isDijkstraEra(block.era) ? subTransactionsOf(body).flatMap((st: any) => (st?.witnessSet?.redeemers ?? []) as any[]) : [];
+        for (const rd of effectiveRedeemers([...((wits[i]?.redeemers ?? []) as any[]), ...subReds], Number(block.era))) {
             blockMem += BigInt(rd.execUnits?.mem ?? 0);
             blockSteps += BigInt(rd.execUnits?.steps ?? rd.execUnits?.cpu ?? 0);
         }
         // Phase 2: every script succeeds within its declared units (rules/phase2.ts)
-        if (phase2Here && block.era >= 5 && r.failures.length === 0 && ((wits[i]?.redeemers ?? []) as any[]).length > 0) runPhase2(i, false);
+        if (phase2Here && block.era >= 5 && r.failures.length === 0 && (((wits[i]?.redeemers ?? []) as any[]).length > 0 || subReds.length > 0)) runPhase2(i, false);
         const txHashHex = String(body.hash?.toString?.() ?? "").toLowerCase();
         const created = ((body.outputs ?? []) as any[]).map(outputLike);
         blockRefScripts.add(body, false, txHashHex, created);

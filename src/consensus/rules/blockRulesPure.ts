@@ -27,7 +27,7 @@ import { unitsOf } from "./value";
 import { collectShelleyWitnesses } from "./witnesses";
 import { checkBlockTxPhase2, phase2Mode } from "./phase2";
 import { getEpochNetwork } from "../../utils/epochFromSlotCalculations";
-import { BlockRefScriptSize, checkHeaderProtVer, checkValidityInterval, invalidMetadatum, rewardAccountKey, txRefScriptsSize } from "./ledgerChecks";
+import { BlockRefScriptSize, checkBlockSizes, checkHeaderProtVer, checkValidityInterval, invalidMetadatum, rewardAccountKey, txRefScriptsSize } from "./ledgerChecks";
 import { checkDijkstraBlock, dijkstraBlockAuxDataBytes, dijkstraRefScriptParams, isDijkstraEra, rewardMapEntries, subBodiesOf, subTransactionReads, subTransactionsOf } from "./dijkstraRules";
 import { requiredWitnesses } from "./requiredSigners";
 import { blockAuxDataBytes } from "./scriptDataHash";
@@ -104,6 +104,29 @@ export function sliceLength(obj: any): number | null {
     return null;
 }
 
+/** Original block-array bytes (`[header, body...]`, without the era wrapper) of a MultiEraBlock. */
+function rawBlockBytesOf(block: any): Uint8Array | null {
+    try {
+        const bytes = block?.block?.cborRef?.toBuffer?.();
+        if (bytes instanceof Uint8Array) return bytes;
+    } catch {
+        /* */
+    }
+    return null;
+}
+
+/** Shelley genesis delegations (`genesis.genDelegs`) as genesis key → delegate key, lower-case hex. */
+function genesisDelegsOf(genesis: any): Map<string, string> | undefined {
+    const gd = genesis?.genDelegs;
+    if (!gd || typeof gd !== "object") return undefined;
+    const out = new Map<string, string>();
+    for (const [gk, v] of Object.entries(gd as Record<string, any>)) {
+        const d = v?.delegate;
+        if (d) out.set(gk.toLowerCase(), String(d).toLowerCase());
+    }
+    return out.size ? out : undefined;
+}
+
 export function ruleParams(params: EpochBodyParams | null, genesis: any, era: number, network: string): TxRuleParams {
     const raw = params?.raw ?? {};
     const pp = genesis?.protocolParams ?? {};
@@ -127,6 +150,9 @@ export function ruleParams(params: EpochBodyParams | null, genesis: any, era: nu
         maxTxExMem: raw.max_tx_ex_mem != null ? big(raw.max_tx_ex_mem, 0n) : null,
         maxTxExSteps: raw.max_tx_ex_steps != null ? big(raw.max_tx_ex_steps, 0n) : null,
         protocolMajor: params?.protocolMajor ?? numOrNull(raw.protocol_major_ver),
+        protocolMinor: numOrNull(raw.protocol_minor_ver) ?? numOrNull((pp.protocolVersion as any)?.minor),
+        epoch: params?.epoch ?? null,
+        genesisQuorum: numOrNull(genesis?.updateQuorum),
         maxValSize: era >= 5 ? params?.maxValSize ?? numOrNull(raw.max_val_size) : null,
         drepDeposit: era >= 7 && raw.drep_deposit != null ? big(raw.drep_deposit, 0n) : null,
     };
@@ -199,8 +225,14 @@ export interface BlockRuleInputs {
     stakeRegistered?: Map<string, boolean>;
     /** Treasury for `current_treasury_value` (constant within an epoch); absent/null: reported. */
     treasury?: bigint | null;
+    /** Genesis key hash → delegate key hash at the block's slot, for classic PPUP / MIR authorization; absent = unknown. */
+    genesisDelegs?: Map<string, string>;
+    /** Pending instantaneous rewards in the current epoch (key `${source}:${typedCredHex}`); absent = unknown. */
+    pendingMir?: Map<string, bigint>;
     /** Are the balances and the treasury exact (nodeLedgerStore `ledgerStateExact`)? Their rules are strict only then. */
     exactness?: { exact: boolean; why: string };
+    /** Conformance vectors build synthetic blocks with a dummy header; BBODY is not their rule. */
+    skipBlockSizes?: boolean;
 }
 
 /** What a block reads from the ledger (refs, pool ids, withdrawal credentials). */
@@ -252,6 +284,23 @@ export interface BlockOverlay {
     drepDelegation?: Map<string, boolean>;
     /** Stake registrations (true) and deregistrations (false) by the block's certificates, typed hex. */
     stakeRegistration?: Map<string, boolean>;
+    /** Net MIR pending deltas of the block's valid MIR certs, keyed `${source}:${typedCredHex}`. */
+    mirPendingDelta?: Map<string, bigint>;
+}
+
+/** Add a MIR certificate's per-credential deltas (pot-to-pot transfers have no credential key). */
+function addMirPendingDelta(out: Map<string, bigint>, cert: any): void {
+    if (Number(cert?.certType) !== 6) return;
+    const source = Number(cert.source ?? cert.pot ?? 0) === 1 ? 1 : 0;
+    const dest = cert.destination;
+    if (!Array.isArray(dest)) return;
+    for (const e of dest as any[]) {
+        const cred = e?.stakeCredentials ?? e?.stakeCreds ?? e?.credential;
+        const key = cred ? typedCredHexOf(cred) : null;
+        if (!key) continue;
+        const k = `${source}:${key}`;
+        out.set(k, (out.get(k) ?? 0n) + BigInt(String(e?.amount ?? 0)));
+    }
 }
 
 /** Stake-registration effect of one certificate: registrations 0, 7, 11, 12, 13; deregistrations 1, 8. */
@@ -285,6 +334,7 @@ export function shelleyBlockOverlay(block: MultiEraBlock): BlockOverlay {
     const withdrawnCreds = new Set<string>();
     const drepDelegation = new Map<string, boolean>();
     const stakeRegistration = new Map<string, boolean>();
+    const mirPendingDelta = new Map<string, bigint>();
     bodies.forEach((body: any, i: number) => {
         const txHashHex = String(body.hash?.toString?.() ?? "").toLowerCase();
         if (!txHashHex) return;
@@ -305,6 +355,7 @@ export function shelleyBlockOverlay(block: MultiEraBlock): BlockOverlay {
                 if (d) drepDelegation.set(d.key, d.delegated);
                 const r = stakeRegistrationEffect(c);
                 if (r) stakeRegistration.set(r.key, r.registered);
+                addMirPendingDelta(mirPendingDelta, c);
             }
             for (const e of rewardMapEntries(sb.withdrawals)) withdrawnCreds.add(e.key);
         }
@@ -316,13 +367,14 @@ export function shelleyBlockOverlay(block: MultiEraBlock): BlockOverlay {
             if (d) drepDelegation.set(d.key, d.delegated);
             const r = stakeRegistrationEffect(c);
             if (r) stakeRegistration.set(r.key, r.registered);
+            addMirPendingDelta(mirPendingDelta, c);
         }
         for (const w of (body.withdrawals?.map ?? []) as any[]) {
             const c = rewardAccountKey(w.rewardAccount);
             if (c) withdrawnCreds.add(c);
         }
     });
-    return { created, spent, poolsRegistered, withdrawnCreds, drepDelegation, stakeRegistration };
+    return { created, spent, poolsRegistered, withdrawnCreds, drepDelegation, stakeRegistration, mirPendingDelta };
 }
 
 /** Inputs for the next block as the ledger will look after `prev` is applied. */
@@ -355,7 +407,12 @@ export function applyOverlay(inputs: BlockRuleInputs, prev: BlockOverlay): Block
         stakeRegistered = new Map(stakeRegistered);
         for (const [k, v] of prev.stakeRegistration) stakeRegistered.set(k, v);
     }
-    return { resolved, pools, rewardBalances, rows, drepDelegated, stakeRegistered, treasury: inputs.treasury, exactness: inputs.exactness };
+    let pendingMir = inputs.pendingMir;
+    if (pendingMir && prev.mirPendingDelta?.size) {
+        pendingMir = new Map(pendingMir);
+        for (const [k, v] of prev.mirPendingDelta) pendingMir.set(k, (pendingMir.get(k) ?? 0n) + v);
+    }
+    return { resolved, pools, rewardBalances, rows, drepDelegated, stakeRegistered, treasury: inputs.treasury, genesisDelegs: inputs.genesisDelegs, pendingMir, exactness: inputs.exactness };
 }
 
 /**
@@ -374,9 +431,15 @@ export function applyOverlays(inputs: BlockRuleInputs, prevs: readonly BlockOver
     let balancesCopied = false;
     const drepDelegated = inputs.drepDelegated ? new Map(inputs.drepDelegated) : undefined;
     const stakeRegistered = inputs.stakeRegistered ? new Map(inputs.stakeRegistered) : undefined;
+    let pendingMir = inputs.pendingMir;
+    let pendingMirCopied = false;
     for (const prev of prevs) {
         if (drepDelegated && prev.drepDelegation) for (const [k, v] of prev.drepDelegation) drepDelegated.set(k, v);
         if (stakeRegistered && prev.stakeRegistration) for (const [k, v] of prev.stakeRegistration) stakeRegistered.set(k, v);
+        if (pendingMir && prev.mirPendingDelta?.size) {
+            if (!pendingMirCopied) { pendingMir = new Map(pendingMir); pendingMirCopied = true; }
+            for (const [k, v] of prev.mirPendingDelta) pendingMir.set(k, (pendingMir.get(k) ?? 0n) + v);
+        }
         for (const [r, u] of prev.created) if (!resolved.has(r)) resolved.set(r, u);
         for (const r of prev.spent) resolved.delete(r);
         if (rows && prev.spent.size) for (const r of prev.spent) rows.delete(r);
@@ -386,7 +449,7 @@ export function applyOverlays(inputs: BlockRuleInputs, prevs: readonly BlockOver
             for (const c of prev.withdrawnCreds) if (rewardBalances.has(c)) rewardBalances.set(c, 0n);
         }
     }
-    return { resolved, pools, rewardBalances, rows, drepDelegated, stakeRegistered, treasury: inputs.treasury, exactness: inputs.exactness };
+    return { resolved, pools, rewardBalances, rows, drepDelegated, stakeRegistered, treasury: inputs.treasury, genesisDelegs: inputs.genesisDelegs, pendingMir, exactness: inputs.exactness };
 }
 
 
@@ -398,6 +461,16 @@ export async function evaluateShelleyBlockWithInputs(block: MultiEraBlock, ctx: 
     const aux: Record<number, any> = b.auxiliaryDataSet ?? {};
     const invalid = new Set<number>((b.invalidTransactions ?? []).map((i: number | bigint) => Number(i)));
     const out: BlockRuleOutcome = { failures: [], reports: [], txs: bodies.length, witnessesVerified: 0, plutus: { evaluated: 0, skipped: 0, mismatches: 0, skipReasons: {} } };
+    // BBODY: header-declared body size vs the actual serialised body, and the header/body limits.
+    if (!inputs.skipBlockSizes && block.era >= 2 && block.era <= 7 && (ctx.phase ?? "both") !== "shadow") {
+        checkBlockSizes(out, {
+            era: block.era,
+            blockBytes: rawBlockBytesOf(block),
+            declaredBodySize: numOrNull(b.header?.body?.blockBodySize),
+            maxBlockHeaderSize: ctx.params?.maxBlockHeaderSize ?? null,
+            maxBlockBodySize: ctx.params?.maxBlockSize ?? null,
+        });
+    }
     if (bodies.length === 0) {
         // an empty Dijkstra block still has its BBODY header / Peras / Leios rules (bug 427)
         if (isDijkstraEra(block.era) && (ctx.phase ?? "both") !== "shadow") {
@@ -409,6 +482,9 @@ export async function evaluateShelleyBlockWithInputs(block: MultiEraBlock, ctx: 
     // the block's own transactions spend from / add to this map as they are evaluated in order
     const resolved = new Map(inputs.resolved);
     const pools = inputs.pools;
+    // genesis delegation state for classic PPUP / MIR authorization; snapshot MIR pending state per block.
+    const genesisDelegs = inputs.genesisDelegs && inputs.genesisDelegs.size ? inputs.genesisDelegs : genesisDelegsOf(ctx.genesis);
+    const mirPending = inputs.pendingMir ? new Map(inputs.pendingMir) : null;
     // Reward balances before each tx: a valid tx's withdrawals drain its accounts (`drainAccounts`), so a
     // later tx of the block withdrawing from the same account must take 0 (bug 272: every tx was
     // compared with the balance before the block).
@@ -597,6 +673,8 @@ export async function evaluateShelleyBlockWithInputs(block: MultiEraBlock, ctx: 
                     stakeRegistered,
                     refScriptBytes: block.era >= 7 ? txRefScriptsSize(body, (r) => resolved.get(r)) : 0,
                     exactness: inputs.exactness,
+                    genesisDelegs,
+                    mirPending,
                     isValid: false,
                 });
                 for (const f of r.failures) out.failures.push(`tx[${i}]: ${f}`);
@@ -642,6 +720,8 @@ export async function evaluateShelleyBlockWithInputs(block: MultiEraBlock, ctx: 
             treasury: inputs.treasury,
             refScriptBytes,
             exactness: inputs.exactness,
+            genesisDelegs,
+            mirPending,
         });
         for (const f of r.failures) out.failures.push(`tx[${i}]: ${f}`);
         for (const f of r.reports) out.reports.push(`tx[${i}]: ${f}`);

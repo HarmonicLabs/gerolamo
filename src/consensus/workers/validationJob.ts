@@ -355,8 +355,14 @@ export interface BlockRulesJob {
     stakeRegistered?: Map<string, boolean> | null;
     /** Treasury for `current_treasury_value` (BlockRuleInputs.treasury). */
     treasury?: bigint | null;
+    /** Genesis key → delegate key at the block's slot (BlockRuleInputs.genesisDelegs); absent = unknown. */
+    genesisDelegs?: Map<string, string> | null;
+    /** Pending instantaneous rewards for the current epoch (BlockRuleInputs.pendingMir); absent = unknown. */
+    pendingMir?: Map<string, bigint> | null;
     /** BlockRuleInputs.exactness: balances and treasury exact (their rules strict). */
     exactness?: { exact: boolean; why: string } | null;
+    /** Conformance vectors build synthetic blocks with a dummy header; skip BBODY size rules. */
+    skipBlockSizes?: boolean | null;
     preVerified: boolean[] | null;
     /**
      * Epoch parameters and genesis are the same objects for every block of an epoch; cloning them
@@ -402,7 +408,7 @@ export async function runBlockRulesJob(job: BlockRulesJob): Promise<BlockRulesRe
         const outcome = await evaluateShelleyBlockWithInputs(
             meb,
             { config: job.config, pool: null, params: job.params, genesis: job.genesis, slot: BigInt(job.slot), preVerified: job.preVerified, phase: job.phase ?? "both", eraHistory: job.eraHistory ?? null },
-            { resolved: job.resolved, pools: job.pools, rewardBalances: job.rewardBalances ?? undefined, drepDelegated: job.drepDelegated ?? undefined, stakeRegistered: job.stakeRegistered ?? undefined, treasury: job.treasury ?? null, exactness: job.exactness ?? undefined },
+            { resolved: job.resolved, pools: job.pools, rewardBalances: job.rewardBalances ?? undefined, drepDelegated: job.drepDelegated ?? undefined, stakeRegistered: job.stakeRegistered ?? undefined, treasury: job.treasury ?? null, genesisDelegs: job.genesisDelegs ?? undefined, pendingMir: job.pendingMir ?? undefined, exactness: job.exactness ?? undefined, skipBlockSizes: job.skipBlockSizes ?? undefined },
         );
         return { outcome, parseMs: t1 - t0, evalMs: performance.now() - t1, queueMs, finishedAt: Date.now() };
     } catch (err) {

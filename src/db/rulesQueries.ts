@@ -137,3 +137,30 @@ export async function stakeRegisteredFor(keys: string[]): Promise<Map<string, bo
         return undefined;
     }
 }
+
+/**
+ * Pending instantaneous rewards accumulated in `epoch` by MIR certificates applied before the
+ * block, keyed `${source}:${typedCredHex}` (source 0 reserves, 1 treasury). A missing local table
+ * means nothing was queued yet, so the pending map is empty (not unknown).
+ */
+export async function pendingMirFor(epoch: number): Promise<Map<string, bigint>> {
+    const out = new Map<string, bigint>();
+    const lr = ledgerStakeReads();
+    if (lr) {
+        for (const m of lr.pendingMir(epoch + 1)) if (m.stakeKey != null) {
+            const k = `${m.source}:${m.stakeKey.toLowerCase()}`;
+            out.set(k, (out.get(k) ?? 0n) + m.amount);
+        }
+        return out;
+    }
+    try {
+        const rows = (await sql`SELECT source, stake_key, amount FROM mir_pending WHERE recorded_epoch <= ${epoch}`.values()) as unknown[][];
+        for (const r of rows) if (r[2] != null) {
+            const k = `${Number(r[0])}:${String(r[2]).toLowerCase()}`;
+            out.set(k, (out.get(k) ?? 0n) + BigInt(String(r[3])));
+        }
+    } catch {
+        /* table absent: no MIR queued in this epoch yet */
+    }
+    return out;
+}

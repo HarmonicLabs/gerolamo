@@ -12,7 +12,10 @@ import { readFileSync } from "node:fs";
 import { Cbor, LazyCborArray } from "@harmoniclabs/cbor";
 import { splitEraBlock } from "../bodyHash";
 import { byronProtocolParametersFromGenesis, type ByronProtocolParameters } from "../byron/byronUpdateCodec";
-import { drepDelegatedFor, getUtxoRowsByRefs, localTreasury, registeredPools, rewardBalancesFor, stakeRegisteredFor, type UtxoRow } from "../../db/rulesQueries";
+import { drepDelegatedFor, getUtxoRowsByRefs, localTreasury, pendingMirFor, registeredPools, rewardBalancesFor, stakeRegisteredFor, type UtxoRow } from "../../db/rulesQueries";
+import { genesisDelegsAt } from "../../db/leaderState";
+import { getHeaderSlot } from "../../utils/eraAccessors";
+import { epochForSlot } from "../../utils/epochFromSlotCalculations";
 import { typedCredHexOf } from "../../db/stakeCred";
 import { ledgerStateExact } from "../../ledger/nodeLedgerStore";
 import { getHardForkHistory } from "../hfc/hfcNode";
@@ -94,18 +97,28 @@ export async function evaluateBlockRules(block: MultiEraBlock, ctx: BlockRuleCon
 
 
 /** Step 1: resolve inputs, pools and reward balances from the database (main thread). */
-export async function gatherShelleyBlockInputs(block: MultiEraBlock): Promise<BlockRuleInputs> {
+export async function gatherShelleyBlockInputs(block: MultiEraBlock, slot?: bigint): Promise<BlockRuleInputs> {
     const { refs, poolIds, wdCreds } = shelleyBlockReads(block);
     const conway = Number(block.era) >= 7;
-    const claimsTreasury = conway && (((block.block as any).transactionBodies ?? []) as any[]).some((b) => b?.currentTreasuryValue != null);
-    const [{ resolved, rows }, pools, rewardBalances, drepDelegated, stakeRegistered, treasury] = await Promise.all([
+    const bodies = (((block.block as any).transactionBodies ?? []) as any[]);
+    const claimsTreasury = conway && bodies.some((b) => b?.currentTreasuryValue != null);
+    const hasPpup = bodies.some((b) => b?.protocolUpdate);
+    const hasMir = bodies.some((b) => ((b.certs ?? []) as any[]).some((c) => Number(c?.certType) === 6));
+    const slotNo = slot != null ? Number(slot) : Number(getHeaderSlot((block.block as any).header));
+    const epochNo = Number(epochForSlot(slotNo));
+    const [{ resolved, rows }, pools, rewardBalances, drepDelegated, stakeRegistered, treasury, genDelegs, pendingMir] = await Promise.all([
         resolveInputs(refs), registeredPools(poolIds), rewardBalancesFor(wdCreds),
         conway ? drepDelegatedFor(wdCreds) : Promise.resolve(undefined),
         stakeRegisteredFor(wdCreds),
         claimsTreasury ? localTreasury() : Promise.resolve(null),
+        hasPpup || hasMir ? genesisDelegsAt(slotNo) : Promise.resolve(null),
+        hasMir ? pendingMirFor(epochNo) : Promise.resolve(undefined),
     ]);
+    const genesisDelegs = genDelegs && genDelegs.size
+        ? new Map([...genDelegs].map(([gk, v]) => [gk.toLowerCase(), v.delegate.toLowerCase()]))
+        : undefined;
     // balances and treasury are only as exact as the store they came from (strict rules then, bugs 272/273)
-    return { resolved, pools, rewardBalances, rows, drepDelegated, stakeRegistered, treasury, exactness: ledgerStateExact() };
+    return { resolved, pools, rewardBalances, rows, drepDelegated, stakeRegistered, treasury, genesisDelegs, pendingMir, exactness: ledgerStateExact() };
 }
 
 
@@ -115,7 +128,7 @@ async function evaluateShelleyBlock(block: MultiEraBlock, ctx: BlockRuleContext)
         return { failures: [], reports: [], txs: 0, witnessesVerified: 0, plutus: { evaluated: 0, skipped: 0, mismatches: 0, skipReasons: {} } };
     }
     const eraHistory = ctx.eraHistory ?? getHardForkHistory()?.eraHistory(ctx.slot) ?? null;
-    return evaluateShelleyBlockWithInputs(block, { ...ctx, eraHistory }, await gatherShelleyBlockInputs(block));
+    return evaluateShelleyBlockWithInputs(block, { ...ctx, eraHistory }, await gatherShelleyBlockInputs(block, ctx.slot));
 }
 
 

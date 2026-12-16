@@ -1,15 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { MultiEraBlock } from "@harmoniclabs/cardano-ledger-ts";
+import { MultiEraBlock, ShelleyTx } from "@harmoniclabs/cardano-ledger-ts";
 import { unitsOf } from "./value";
 import { Cbor, CborArray, CborBytes, CborMap, CborTag, CborText, CborUInt } from "@harmoniclabs/cbor";
 import { blake2b_256 } from "@harmoniclabs/crypto";
 import { toHex } from "@harmoniclabs/uint8array-utils";
 import {
-    BlockRefScriptSize, bootstrapAddressAttrsSize, certDepositsAndRefunds, checkAuxiliaryData, checkBadCollateralAndRefInputs, checkDisjointRefInputs, checkHeaderProtVer,
-    checkOutputsTooBig, checkScriptWitnesses, checkSupplementalDatums, checkTreasuryValue, checkTxRefScriptsSize, checkValidityInterval, checkWithdrawalAccounts, checkWithdrawalsDelegated, invalidMetadatum,
-    minFeeTx, newSink, rationalOf, refScriptOriginalSize, rewardAccountKey, scriptExecutionFee, serializedValueSize, tierRefScriptFeeExact, txRefScriptsSize,
+    BlockRefScriptSize, blockSizesOf, bootstrapAddressAttrsSize, certDepositsAndRefunds, checkAuxiliaryData, checkBadCollateralAndRefInputs, checkBlockSizes, checkClassicProtocolParameterUpdates,
+    checkDisjointRefInputs, checkHeaderProtVer, checkMirCertificates, checkOutputsTooBig, checkScriptWitnesses, checkSupplementalDatums, checkTreasuryValue, checkTxRefScriptsSize, checkValidityInterval,
+    checkWithdrawalAccounts, checkWithdrawalsDelegated, decodeLegacyPpupUpdate, invalidMetadatum, minFeeTx, newSink, rationalOf, refScriptOriginalSize, rewardAccountKey, scriptExecutionFee,
+    serializedValueSize, tierRefScriptFeeExact, txRefScriptsSize,
 } from "./ledgerChecks";
 
 const TX = "ab".repeat(32);
@@ -262,5 +263,255 @@ describe("UTXOW scripts, datums, metadata (bugs 181, 183)", () => {
         const s = newSink(); checkHeaderProtVer(s, 7, "mainnet", 12, 10); expect(s.failures.length).toBe(1);
         const t = newSink(); checkHeaderProtVer(t, 7, "testnet", 12, 10); expect(t.failures).toEqual([]);
         const ok = newSink(); checkHeaderProtVer(ok, 7, "mainnet", 11, 10); expect(ok.failures).toEqual([]);
+    });
+});
+
+describe("BBODY block size and header limits (audit slice 3)", () => {
+    const bytesOf = (name: string): { meb: any; bytes: Uint8Array } => {
+        const hex = readFileSync(join(import.meta.dir, "../__fixtures__/" + name), "utf8").trim();
+        const meb: any = MultiEraBlock.fromCbor(new Uint8Array(Buffer.from(hex, "hex")));
+        return { meb, bytes: meb.block.cborRef.toBuffer() };
+    };
+    test("real preprod/preview blocks: actual body size equals header blockBodySize, header ≤ 1100", () => {
+        const preprod = bytesOf("preprod-block-518600.hex");
+        const sizes = blockSizesOf(preprod.bytes)!;
+        expect(sizes).toEqual({ headerSize: 1002, bodySize: 1193 });
+        expect(Number(preprod.meb.block.header.body.blockBodySize)).toBe(sizes.bodySize);
+        const preview = bytesOf("preview-block-11663879.hex");
+        const pv = blockSizesOf(preview.bytes)!;
+        expect(pv.headerSize).toBe(858);
+        expect(pv.bodySize).toBe(30849);
+        for (const [era, sizes2, declared] of [
+            [preprod.meb.era, sizes, Number(preprod.meb.block.header.body.blockBodySize)],
+            [preview.meb.era, pv, Number(preview.meb.block.header.body.blockBodySize)],
+        ] as const) {
+            const s = newSink();
+            checkBlockSizes(s, { era: Number(era), blockBytes: preprod.bytes, declaredBodySize: declared, maxBlockHeaderSize: 1100, maxBlockBodySize: 90112 });
+            if (sizes2.headerSize > 1100 || sizes2.bodySize > 90112) expect(s.failures.length).toBeGreaterThan(0);
+        }
+    });
+    test("WrongBlockBodySizeBBODY: declared != actual; BlockHeaderSizeTooBig; BlockBodySizeTooBig", () => {
+        const { meb, bytes } = bytesOf("preprod-block-518600.hex");
+        const sizes = blockSizesOf(bytes)!;
+        const mismatch = newSink();
+        checkBlockSizes(mismatch, { era: 3, blockBytes: bytes, declaredBodySize: sizes.bodySize - 1, maxBlockHeaderSize: 1100, maxBlockBodySize: 65536 });
+        expect(mismatch.failures).toEqual(["WrongBlockBodySizeBBODY: header declares 1192, actual body size is 1193"]);
+        const big = newSink();
+        checkBlockSizes(big, { era: 3, blockBytes: bytes, declaredBodySize: sizes.bodySize, maxBlockHeaderSize: 1001, maxBlockBodySize: 1192 });
+        expect(big.failures[0]).toStartWith("BlockHeaderSizeTooBig");
+        expect(big.failures[1]).toStartWith("BlockBodySizeTooBig");
+        const ok = newSink();
+        checkBlockSizes(ok, { era: Number(meb.era), blockBytes: bytes, declaredBodySize: sizes.bodySize, maxBlockHeaderSize: 1100, maxBlockBodySize: 65536 });
+        expect(ok.failures).toEqual([]);
+        const unknown = newSink();
+        checkBlockSizes(unknown, { era: 3, declaredBodySize: sizes.bodySize, maxBlockHeaderSize: 1100, maxBlockBodySize: 65536 });
+        expect(unknown.reports.length).toBe(1);
+    });
+});
+
+describe("classic PPUP rules (audit slice 3)", () => {
+    const delegFor = (i: number): string => "d".repeat(54) + i.toString(16).padStart(2, "0");
+    const fixtureUpdate = (name: string) => {
+        const hex = readFileSync(join(import.meta.dir, "../__fixtures__/" + name), "utf8").trim();
+        const meb: any = MultiEraBlock.fromCbor(new Uint8Array(Buffer.from(hex, "hex")));
+        const blk = meb.block;
+        const body = blk.transactionBodies.find((t: any) => t.protocolUpdate);
+        const update = decodeLegacyPpupUpdate(body.cborRef.toBuffer())!;
+        const genesisDelegs = new Map<string, string>();
+        let i = 0;
+        for (const gk of update.updates.keys()) genesisDelegs.set(gk, delegFor(i++));
+        return { era: Number(meb.era), slot: BigInt(String(blk.header.body.slot)), update, genesisDelegs, provenKeys: new Set(genesisDelegs.values()) };
+    };
+    test("real preprod epoch-5 proposal: target 5, pv 4.0 follows 3.0, delegates signed", () => {
+        const f = fixtureUpdate("preprod-block-518600.hex");
+        expect(f.era).toBe(3);
+        expect(f.slot).toBe(518600n);
+        expect(f.update.targetEpoch).toBe(5);
+        expect(f.update.updates.size).toBe(7);
+        for (const entry of f.update.updates.values()) expect(entry.protocolVersion).toEqual({ major: 4, minor: 0 });
+        const s = newSink();
+        checkClassicProtocolParameterUpdates(s, {
+            era: f.era, slot: f.slot, currentEpoch: 5, protocolMajor: 3, protocolMinor: 0,
+            update: f.update, genesisDelegs: f.genesisDelegs, provenKeys: f.provenKeys, network: "preprod",
+        });
+        expect(s.failures).toEqual([]);
+        expect(s.reports).toEqual([]);
+    });
+    test("real preprod Vasil proposal: Babbage cost models V1=166/V2=175 pass", () => {
+        const f = fixtureUpdate("preprod-block-3543021.hex");
+        expect(f.era).toBe(6);
+        expect(f.update.targetEpoch).toBe(12);
+        const first: any = [...f.update.updates.values()][0];
+        expect(first.costModels).toEqual([{ language: 0, length: 166 }, { language: 1, length: 175 }]);
+        const s = newSink();
+        checkClassicProtocolParameterUpdates(s, {
+            era: f.era, slot: f.slot, currentEpoch: 12, protocolMajor: 7, protocolMinor: 0,
+            update: f.update, genesisDelegs: f.genesisDelegs, provenKeys: f.provenKeys, network: "preprod",
+        });
+        expect(s.failures).toEqual([]);
+        expect(s.reports).toEqual([]);
+    });
+    test("NonGenesisUpdatePPUP: forged proposal without the delegate witness, or unknown genesis key", () => {
+        const f = fixtureUpdate("preprod-block-518600.hex");
+        const forged = newSink();
+        checkClassicProtocolParameterUpdates(forged, {
+            era: 3, slot: 518600n, currentEpoch: 5, protocolMajor: 3, protocolMinor: 0,
+            update: f.update, genesisDelegs: f.genesisDelegs, provenKeys: new Set(), network: "preprod",
+        });
+        expect(forged.failures.length).toBe(7);
+        for (const msg of forged.failures) expect(msg).toStartWith("NonGenesisUpdatePPUP");
+        const rogueKey = "f".repeat(56);
+        const rogue = new Map(f.update.updates);
+        rogue.set(rogueKey, { protocolVersion: { major: 4, minor: 0 } });
+        const s = newSink();
+        checkClassicProtocolParameterUpdates(s, {
+            era: 3, slot: 518600n, currentEpoch: 5, protocolMajor: 3, protocolMinor: 0,
+            update: { targetEpoch: 5, updates: rogue }, genesisDelegs: f.genesisDelegs, provenKeys: f.provenKeys, network: "preprod",
+        });
+        expect(s.failures[0]).toStartWith("NonGenesisUpdatePPUP");
+    });
+    test("PPUpdateWrongEpoch: no-return boundary is 2×stabilityWindow before the next epoch", () => {
+        const f = fixtureUpdate("preprod-block-518600.hex");
+        // preprod epoch 5: next epoch starts 950 400, no-return 950 400 − 2·129 600 = 691 200
+        const earlyWrong = newSink();
+        checkClassicProtocolParameterUpdates(earlyWrong, {
+            era: 3, slot: 518600n, currentEpoch: 5, protocolMajor: 3, protocolMinor: 0,
+            update: { targetEpoch: 6, updates: f.update.updates }, genesisDelegs: f.genesisDelegs, provenKeys: f.provenKeys, network: "preprod",
+        });
+        expect(earlyWrong.failures[0]).toStartWith("PPUpdateWrongEpoch");
+        expect(earlyWrong.failures[0]).toContain("VoteForThisEpoch");
+        const late = newSink();
+        checkClassicProtocolParameterUpdates(late, {
+            era: 3, slot: 691200n, currentEpoch: 5, protocolMajor: 3, protocolMinor: 0,
+            update: { targetEpoch: 6, updates: f.update.updates }, genesisDelegs: f.genesisDelegs, provenKeys: f.provenKeys, network: "preprod",
+        });
+        expect(late.failures).toEqual([]);
+        const lateWrong = newSink();
+        checkClassicProtocolParameterUpdates(lateWrong, {
+            era: 3, slot: 691200n, currentEpoch: 5, protocolMajor: 3, protocolMinor: 0,
+            update: f.update, genesisDelegs: f.genesisDelegs, provenKeys: f.provenKeys, network: "preprod",
+        });
+        expect(lateWrong.failures[0]).toStartWith("PPUpdateWrongEpoch");
+        expect(lateWrong.failures[0]).toContain("VoteForNextEpoch");
+    });
+    test("PVCannotFollowPPUP: major+1/minor 0 or same major/minor+1 only", () => {
+        const [gk] = ["a".repeat(56)];
+        const genesisDelegs = new Map([[gk!, delegFor(0)]]);
+        const provenKeys = new Set([delegFor(0)]);
+        const check = (curM: number, curMin: number, newM: number, newMin: number) => {
+            const s = newSink();
+            checkClassicProtocolParameterUpdates(s, {
+                era: 3, slot: 518600n, currentEpoch: 5, protocolMajor: curM, protocolMinor: curMin,
+                update: { targetEpoch: 5, updates: new Map([[gk!, { protocolVersion: { major: newM, minor: newMin } }]]) },
+                genesisDelegs, provenKeys, network: "preprod",
+            });
+            return s.failures;
+        };
+        expect(check(3, 0, 4, 0)).toEqual([]);
+        expect(check(3, 0, 3, 1)).toEqual([]);
+        expect(check(3, 0, 3, 0)[0]).toStartWith("PVCannotFollowPPUP");
+        expect(check(3, 0, 5, 0)[0]).toStartWith("PVCannotFollowPPUP");
+        expect(check(3, 0, 4, 1)[0]).toStartWith("PVCannotFollowPPUP");
+    });
+    test("ProtocolParameterUpdateCostModelError: wrong parameter count and unknown language", () => {
+        const f = fixtureUpdate("preprod-block-3543021.hex");
+        const baseCheck = (era: number, update: typeof f.update) => {
+            const s = newSink();
+            checkClassicProtocolParameterUpdates(s, {
+                era, slot: f.slot, currentEpoch: 12, protocolMajor: 7, protocolMinor: 0,
+                update, genesisDelegs: f.genesisDelegs, provenKeys: f.provenKeys, network: "preprod",
+            });
+            return s.failures;
+        };
+        expect(baseCheck(6, f.update)).toEqual([]);
+        const wrongCount = new Map([...f.update.updates].map(([k, e]) => [k, { costModels: e.costModels!.map((cm, i) => (i === 0 ? { ...cm, length: 165 } : cm)) }]));
+        expect(baseCheck(6, { targetEpoch: 12, updates: wrongCount })[0]).toStartWith("ProtocolParameterUpdateCostModelError");
+        const unknownLang = new Map([...f.update.updates].map(([k, e]) => [k, { costModels: [...e.costModels!, { language: 3, length: 166 }] }]));
+        expect(baseCheck(6, { targetEpoch: 12, updates: unknownLang })[0]).toStartWith("ProtocolParameterUpdateCostModelError");
+        const alonzoV2 = new Map([...f.update.updates].map(([k, e]) => [k, { costModels: [{ language: 1, length: 175 }] }]));
+        expect(baseCheck(5, { targetEpoch: 12, updates: alonzoV2 })[0]).toStartWith("ProtocolParameterUpdateCostModelError");
+    });
+});
+
+describe("MIR certificate rules (audit slice 3)", () => {
+    const KEY = "11".repeat(28);
+    const cred = (h = KEY) => ({ type: "key", hash: h });
+    const mirGenesis = (signed = 5) => {
+        const genesisDelegs = new Map<string, string>();
+        const provenKeys = new Set<string>();
+        for (let i = 0; i < 7; i++) {
+            const gk = "1".repeat(54) + i.toString(16).padStart(2, "0");
+            const d = "d".repeat(54) + i.toString(16).padStart(2, "0");
+            genesisDelegs.set(gk, d);
+            if (i < signed) provenKeys.add(d);
+        }
+        return { genesisDelegs, provenKeys };
+    };
+    const run = (overrides: Record<string, unknown>) => {
+        const g = mirGenesis();
+        const s = newSink();
+        checkMirCertificates(s, {
+            era: 2, slot: 518600n, currentEpoch: 5, protocolMajor: 2,
+            certs: [{ certType: 6, source: 0, destination: 42n }],
+            genesisDelegs: g.genesisDelegs, quorum: 5, provenKeys: g.provenKeys, network: "preprod",
+            ...overrides,
+        } as any);
+        return s;
+    };
+    test("pre-Alonzo: pot-to-pot transfer and negative deltas are rejected", () => {
+        expect(run({}).failures[0]).toStartWith("MIRTransferNotCurrentlyAllowed");
+        expect(run({ certs: [{ certType: 6, source: 1, destination: [{ stakeCredentials: cred(), amount: -5n }] }] }).failures[0])
+            .toStartWith("MIRNegativesNotCurrentlyAllowed");
+        expect(run({ certs: [{ certType: 6, source: 0, destination: [{ stakeCredentials: cred(), amount: 10n }] }] }).failures).toEqual([]);
+    });
+    test("Alonzo+: MIRProducesNegativeUpdate uses pending rewards, including earlier certs in the tx", () => {
+        const pending = new Map<string, bigint>();
+        const neg = run({ era: 5, protocolMajor: 5, pendingMir: pending, certs: [{ certType: 6, source: 0, destination: [{ stakeCredentials: cred(), amount: -5n }] }] });
+        expect(neg.failures[0]).toStartWith("MIRProducesNegativeUpdate");
+        const covered = new Map([[`0:${KEY}`, 10n]]);
+        const ok = run({ era: 5, protocolMajor: 5, pendingMir: covered, certs: [{ certType: 6, source: 0, destination: [{ stakeCredentials: cred(), amount: -7n }] }] });
+        expect(ok.failures).toEqual([]);
+        expect(covered.get(`0:${KEY}`)).toBe(3n);
+        const unavailable = run({ era: 5, protocolMajor: 5, pendingMir: null, certs: [{ certType: 6, source: 0, destination: [{ stakeCredentials: cred(), amount: -1n }] }] });
+        expect(unavailable.failures[0]).toStartWith("PendingInstantaneousRewardsUnavailableError");
+        const sequential = new Map<string, bigint>();
+        const cum = run({
+            era: 5, protocolMajor: 5, pendingMir: sequential,
+            certs: [
+                { certType: 6, source: 0, destination: [{ stakeCredentials: cred(), amount: 10n }] },
+                { certType: 6, source: 0, destination: [{ stakeCredentials: cred(), amount: -15n }] },
+            ],
+        });
+        expect(cum.failures[0]).toStartWith("MIRProducesNegativeUpdate");
+    });
+    test("MIRCertificateTooLateinEpochDELEG: cutoff is stabilityWindow before the next epoch", () => {
+        // preprod epoch 5: next epoch starts 950 400, cutoff 950 400 − 129 600 = 820 800
+        const certs = [{ certType: 6, source: 0, destination: 10n }];
+        expect(run({ slot: 820800n, protocolMajor: 5, era: 5, certs }).failures[0]).toStartWith("MIRCertificateTooLateinEpochDELEG");
+        expect(run({ slot: 820799n, protocolMajor: 5, era: 5, certs }).failures).toEqual([]);
+    });
+    test("MIRInsufficientGenesisSigsUTXOW: quorum counts distinct current delegate keys", () => {
+        const g4 = mirGenesis(4);
+        const certs = [{ certType: 6, source: 0, destination: [{ stakeCredentials: cred(), amount: 10n }] }];
+        const s = newSink();
+        checkMirCertificates(s, {
+            era: 2, slot: 518600n, currentEpoch: 5, protocolMajor: 2,
+            certs,
+            genesisDelegs: g4.genesisDelegs, quorum: 5, provenKeys: g4.provenKeys, network: "preprod",
+        });
+        expect(s.failures).toEqual(["MIRInsufficientGenesisSigsUTXOW: provided 4 genesis delegate signature(s), required 5"]);
+        expect(run({ certs }).failures).toEqual([]);
+    });
+    test("real mainnet Shelley MIR tx 35d2728e…: 200 positive credits pass pre-Alonzo DELEG + quorum", () => {
+        const hex = readFileSync(join(import.meta.dir, "../__fixtures__/shelley-mainnet-mir-tx-35d2728e.hex"), "utf8").trim();
+        const tx: any = ShelleyTx.fromCbor(Buffer.from(hex, "hex"));
+        const g = mirGenesis();
+        const s = newSink();
+        checkMirCertificates(s, {
+            era: 2, slot: 4492800n, currentEpoch: 208, protocolMajor: 2,
+            certs: tx.body.certs, genesisDelegs: g.genesisDelegs, quorum: 5, provenKeys: g.provenKeys, network: "mainnet",
+        });
+        expect(s.failures).toEqual([]);
+        expect(s.reports).toEqual([]);
     });
 });

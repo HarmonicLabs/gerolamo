@@ -29,6 +29,7 @@ import { validateBlockGovernance } from "./governance/govValidate";
 import { noteGovGenesisConfig } from "./governance/govCredMigration";
 import { getEpochNetwork } from "../utils/epochFromSlotCalculations";
 import { checkCertificateSequence, stakeCredentialsTouched, type CertView, credKey } from "./certificateRules";
+import { checkBlockSizes, newSink } from "./rules/ledgerChecks";
 
 /** Safe BigInt from DB amount (string | number | null). Null/invalid → 0n. */
 type UtxoAmountMap = Map<string, { utxo_ref: string; amount: bigint }>;
@@ -103,7 +104,7 @@ export class BlockBodyValidator {
             if (!this.validateTransactionCountMatch(actualBlock)) return false;
             if (!(await this.runScriptValidationPolicy(actualBlock))) return false;
             if (!(await this.validateCertificatesValid(actualBlock))) return false;
-            if (!(await this.validateSizeLimits(actualBlock, genesisCfg))) return false;
+            if (!(await this.validateSizeLimits(actualBlock, genesisCfg, Number(block.era)))) return false;
             return true;
         }
 
@@ -195,6 +196,7 @@ export class BlockBodyValidator {
         const sizeLimitsValid = await this.validateSizeLimits(
             actualBlock,
             genesis,
+            Number(block.era),
         );
         if (!sizeLimitsValid) {
             logger.warn(`Block body validation failed: size limits exceeded`);
@@ -698,12 +700,31 @@ export class BlockBodyValidator {
     private async validateSizeLimits(
         block: CardanoBlock,
         genesis: ShelleyGenesisConfig,
+        era: number,
     ): Promise<boolean> {
         const maxTxSize = this.params?.maxTxSize ?? genesis.protocolParams.maxTxSize;
         const maxBlockSize = this.params?.maxBlockSize ?? genesis.protocolParams.maxBlockBodySize;
+        const maxBlockHeaderSize = this.params?.maxBlockHeaderSize ?? genesis.protocolParams.maxBlockHeaderSize;
         // The header commits to the body size; the body hash check bound the bytes to it.
-        const bodySize = Number((block as any).header?.body?.blockBodySize ?? -1);
-        if (Number.isFinite(maxBlockSize) && maxBlockSize > 0 && bodySize > maxBlockSize) {
+        const declared = (block as any).header?.body?.blockBodySize;
+        const bodySize = Number(declared ?? -1);
+        const declaredBodySize = Number.isFinite(bodySize) && bodySize >= 0 ? bodySize : null;
+        let raw: Uint8Array | null = null;
+        try { raw = (block as any).cborRef?.toBuffer?.() ?? null; } catch { raw = null; }
+        if (raw) {
+            const sink = newSink();
+            checkBlockSizes(sink, {
+                era,
+                blockBytes: raw,
+                declaredBodySize,
+                maxBlockHeaderSize: Number(maxBlockHeaderSize),
+                maxBlockBodySize: Number(maxBlockSize),
+            });
+            if (sink.failures.length) {
+                logger.error(sink.failures.join(" | "));
+                return false;
+            }
+        } else if (Number.isFinite(maxBlockSize) && maxBlockSize > 0 && bodySize > maxBlockSize) {
             logger.error(`Block body size ${bodySize} exceeds maximum ${maxBlockSize}`);
             return false;
         }

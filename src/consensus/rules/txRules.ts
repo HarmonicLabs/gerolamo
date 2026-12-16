@@ -19,11 +19,12 @@ import { evaluateAlonzoRules } from "./alonzoRules";
 import { bodyFieldBytes, bodyOutputBytes, maxPlutusLanguage, scriptLanguageOfCbor, witnessScriptHashes, type PlutusLanguage, type WitnessScript } from "./scriptDataHash";
 import { checkScriptsWellFormed } from "./scriptsWellFormed";
 import {
-    certDepositsAndRefunds, checkAuxiliaryData, checkWithdrawalAccounts, checkBadCollateralAndRefInputs, checkBootAddrAttrs, checkDisjointRefInputs, checkOutputsTooBig, checkScriptWitnesses,
-    checkTreasuryValue, checkTxRefScriptsSize, checkValidityInterval, checkWithdrawalNetwork, checkWithdrawalsDelegated, minFeeTx, rationalOf, tierRefScriptFeeExact, txRefScriptsSize,
-    datumHashesOf, rewardAccountKey, type RuleSink,
+    certDepositsAndRefunds, checkAuxiliaryData, checkClassicProtocolParameterUpdates, checkMirCertificates, checkWithdrawalAccounts, checkBadCollateralAndRefInputs, checkBootAddrAttrs, checkDisjointRefInputs,
+    checkOutputsTooBig, checkScriptWitnesses, checkTreasuryValue, checkTxRefScriptsSize, checkValidityInterval, checkWithdrawalNetwork, checkWithdrawalsDelegated, decodeLegacyPpupUpdate, minFeeTx,
+    rationalOf, tierRefScriptFeeExact, txRefScriptsSize, datumHashesOf, rewardAccountKey, type RuleSink,
 } from "./ledgerChecks";
 import { extractLedgerTxOutMetadata } from "../../db/minibf/txOutMetadata";
+import { getEpochNetwork } from "../../utils/epochFromSlotCalculations";
 
 /**
  * Withdrawals must take the whole local reward balance (`ConwayIncompleteWithdrawals`, before
@@ -106,6 +107,12 @@ export interface TxRuleParams {
     maxTxExSteps: bigint | null;
     /** Protocol major version of the epoch (gates: disjoint ref inputs 9–10, DRep-delegated withdrawals ≥ 10, metadata ≥ 3); null when unknown. */
     protocolMajor?: number | null;
+    /** Protocol minor version of the epoch (pvCanFollow); null when unknown. */
+    protocolMinor?: number | null;
+    /** Epoch of the block (PPUP/MIR target-epoch and stability-window windows). */
+    epoch?: number | null;
+    /** Shelley genesis updateQuorum (MIR certificate genesis-delegate quorum). */
+    genesisQuorum?: number | null;
     /** Alonzo+ `maxValSize` (bytes of a serialised output value). */
     maxValSize?: number | null;
     /** Conway `drepDeposit`. */
@@ -142,6 +149,10 @@ export interface TxRuleInput {
     treasury?: bigint | null;
     /** Pre-computed `txNonDistinctRefScriptsSize` (the block rule computes it anyway). */
     refScriptBytes?: number;
+    /** Genesis key hash → delegate key hash at the block's slot (classic PPUP / MIR authorization); null = unknown. */
+    genesisDelegs?: ReadonlyMap<string, string> | null;
+    /** Pending instantaneous rewards keyed `${source}:${typedCredHex}`, updated in place as MIR certs are applied. */
+    mirPending?: Map<string, bigint> | null;
     /** Are `rewardBalances` and `treasury` exact (nodeLedgerStore `ledgerStateExact`)? The withdrawal-amount and treasury rules are strict only then; `why` goes into the report otherwise. */
     exactness?: { exact: boolean; why: string };
     /**
@@ -436,6 +447,30 @@ export function evaluateTxRules(tx: TxRuleInput): TxRuleOutcome {
         if (era >= 7) checkTreasuryValue(sink, body, tx.treasury, TREASURY_VALUE_STRICT || tx.exactness?.exact === true, tx.exactness?.why);
     }
 
+    // 8c'. Shelley→Babbage classic PPUP and MIR certificate rules
+    if (ledgerChecks && era >= 2 && era <= 6) {
+        const certs = (body.certs ?? []) as any[];
+        if (body.protocolUpdate) {
+            const bodyBytes = bodyRawBytesOf(body);
+            const update = bodyBytes ? decodeLegacyPpupUpdate(bodyBytes) : null;
+            if (!update) reports.push("PPUP not checked: protocol update bytes unavailable");
+            else {
+                checkClassicProtocolParameterUpdates(sink, {
+                    era, slot: tx.slot, currentEpoch: tx.params.epoch ?? null,
+                    protocolMajor: pv, protocolMinor: tx.params.protocolMinor ?? null,
+                    update, genesisDelegs: tx.genesisDelegs, provenKeys: tx.provenKeys, network: getEpochNetwork(),
+                });
+            }
+        }
+        if (certs.some((c) => Number(c?.certType) === 6)) {
+            checkMirCertificates(sink, {
+                era, slot: tx.slot, currentEpoch: tx.params.epoch ?? null, protocolMajor: pv,
+                certs, genesisDelegs: tx.genesisDelegs, quorum: tx.params.genesisQuorum ?? null,
+                provenKeys: tx.provenKeys, pendingMir: tx.mirPending, network: getEpochNetwork(),
+            });
+        }
+    }
+
     // 8d. auxiliary data: hash binding and metadatum sizes
     checkAuxiliaryData(sink, body, tx.auxDataBytes, pv);
 
@@ -504,6 +539,22 @@ function witnessSetBytesOf(ws: any): Uint8Array | null {
     const ref = ws?.cborRef;
     try {
         if (ref?.toBuffer) return ref.toBuffer();
+    } catch {
+        /* */
+    }
+    return null;
+}
+
+/** Original transaction-body bytes (for the classic PPUP map in body key 6). */
+function bodyRawBytesOf(body: any): Uint8Array | null {
+    try {
+        const ref = body?.cborRef;
+        if (ref?.toBuffer) return ref.toBuffer();
+    } catch {
+        /* */
+    }
+    try {
+        if (typeof body?.toCborBytes === "function") return body.toCborBytes();
     } catch {
         /* */
     }

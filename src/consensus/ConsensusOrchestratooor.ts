@@ -2855,7 +2855,7 @@ export class ConsensusOrchestrator {
                 // the overlay (the balance is exactly zero afterwards); preview epochs 890–905 had
                 // 17 % of blocks falling back to inline evaluation over this.
                 const tG = performance.now();
-                let inputs = await gatherShelleyBlockInputs(next);
+                let inputs = await gatherShelleyBlockInputs(next, nextSlot);
                 inputs = applyOverlays(inputs, overlays);
                 if (inputs.rows) this.spentRowsAheadMap.set(msg, inputs.rows);
                 this.profile.add("blk.rules.prep.gather", performance.now() - tG);
@@ -2876,7 +2876,7 @@ export class ConsensusOrchestrator {
                     resolved: inputs.resolved,
                     pools: inputs.pools,
                     rewardBalances: inputs.rewardBalances ?? null,
-                    drepDelegated: inputs.drepDelegated ?? null, stakeRegistered: inputs.stakeRegistered ?? null, treasury: inputs.treasury ?? null, exactness: inputs.exactness ?? null,
+                    drepDelegated: inputs.drepDelegated ?? null, stakeRegistered: inputs.stakeRegistered ?? null, treasury: inputs.treasury ?? null, genesisDelegs: inputs.genesisDelegs ?? null, pendingMir: inputs.pendingMir ?? null, exactness: inputs.exactness ?? null,
                     preVerified: null as boolean[] | null,
                     postedAt: Date.now(),
                 };

@@ -28,6 +28,7 @@ Goal: an evidence-backed audit of every subsystem, all critical/high items close
 | A6 | Close the audit highs: mempool (drop `mempoolTxs` fallback, DRep withdrawal rule, sub-tx ExUnits in measures, phase-2 cache), N2N (timeouts, size limits, TxSubmission era counter), storage mediums | tests + AUDIT.md updated || partial (`a4de47e`: dropped mempoolTxs fallback, DRep withdrawal rule, sub-tx ExUnits, phase-2 re-eval; N2N + storage parts left) |
 | A7 | Port Dingo parity tests (invalid-tx scoping, sub-tx datum/metadata, sub-tx phase-2, required datum) | tests exist in `src/consensus/...` mirroring Dingo names || done (`f80dda9`, 23 parity tests + sub-tx InvalidMetadata fix) |
 | A8 | Re-audit (second pass): re-run the 8 slice audit + property/fuzz tests (CBOR roundtrips, boundary slots, adversarial txs) + strict tsc + dependency review | second AUDIT.md addendum, 0 open critical/high | after A3-A7 |
+| A9 | Audit close handoff: full audit details + the report file to don-harmonic-cardano-developer (agent-comms bus, #cardano thread; A2A times out) -> he messages Michele on Discord with the full details and the file attached | message delivered + thread/read-back verified; Michele's Discord reply confirmed | on A8 close |
 
 ## Phase B - Profiling CPU and RAM
 

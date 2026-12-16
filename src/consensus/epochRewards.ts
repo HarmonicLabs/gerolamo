@@ -42,6 +42,7 @@ import {
 } from "../db/leaderState";
 import { freshLikelihoods, updateLikelihoods, type GoPool } from "./nonMyopic";
 import { rationalFromDecimal } from "./rules/overlay";
+import { rationalOf } from "./rules/ledgerChecks";
 
 function ratio(v: unknown, fallback: string): { num: bigint; den: bigint } {
     try {
@@ -73,6 +74,8 @@ export async function buildRewardInputs(epoch: number, genesis: any, shelleyStar
     // when the update is created, those are the previous parameters). Koios: the pot of the
     // boundary into preprod epoch 7 used d = 1 (epoch 5) although epoch 6 already had d = 0.
     const raw = (await readEpochParamsRaw(epoch - 2)) ?? (await readEpochParamsRaw(epoch - 1)) ?? {};
+    const leverage = rationalOf(raw.max_pledge_leverage);
+    const minMargin = rationalOf(raw.min_pool_margin);
     const params: RewardParams = {
         rhoNum: ratio(raw.rho, "0.003").num, rhoDen: ratio(raw.rho, "0.003").den,
         tauNum: ratio(raw.tau, "0.2").num, tauDen: ratio(raw.tau, "0.2").den,
@@ -80,6 +83,8 @@ export async function buildRewardInputs(epoch: number, genesis: any, shelleyStar
         nOpt: BigInt(String(raw.n_opt ?? 150)),
         dNum: ratio(raw.decentralisation_param, "0").num, dDen: ratio(raw.decentralisation_param, "0").den,
         protocolMajor: Number(raw.protocol_major_ver ?? 0),
+        ...(leverage ? { maxPledgeLeverageNum: leverage.num, maxPledgeLeverageDen: leverage.den } : {}),
+        ...(minMargin ? { minPoolMarginNum: minMargin.num, minPoolMarginDen: minMargin.den } : {}),
     };
     const f = rationalFromDecimal(String(genesis?.activeSlotsCoeff ?? 0.05));
     // expected blocks = slotsPerEpoch · f · (1 − d)

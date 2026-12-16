@@ -22,6 +22,10 @@ export interface RewardParams {
     a0Num: bigint; a0Den: bigint;
     nOpt: bigint;
     dNum: bigint; dDen: bigint;
+    /** Dijkstra CIP-50 pledge-leverage cap L (protocol ≥ 12, when set): σ' = min(σ, L·pledge). */
+    maxPledgeLeverageNum?: bigint; maxPledgeLeverageDen?: bigint;
+    /** Dijkstra CIP-23 minimum pool margin (protocol ≥ 12): effective margin = max(margin, min). */
+    minPoolMarginNum?: bigint; minPoolMarginDen?: bigint;
 }
 
 export interface PoolInput {
@@ -131,7 +135,16 @@ export function computeEpochRewards(input: RewardsInput): RewardsOutput {
             if (pool.stake <= 0n) continue;
             // σ and p as rationals over totalStake, capped at z0 = 1/nOpt
             const z0Num = 1n, z0Den = p.nOpt;
-            const sigmaNum = pool.stake, sigmaDen = input.totalStake;
+            const leverageActive = p.protocolMajor >= 12 && (p.maxPledgeLeverageNum ?? 0n) > 0n && (p.maxPledgeLeverageDen ?? 0n) > 0n;
+            // CIP-50: reward-eligible stake is min(stake, L·pledge) (cardano-ledger maxPool').
+            let sigmaNum = pool.stake, sigmaDen = input.totalStake;
+            if (leverageActive) {
+                if (pool.pledge <= 0n) continue;
+                if (p.maxPledgeLeverageNum! * pool.pledge < pool.stake * p.maxPledgeLeverageDen!) {
+                    sigmaNum = p.maxPledgeLeverageNum! * pool.pledge;
+                    sigmaDen = input.totalStake * p.maxPledgeLeverageDen!;
+                }
+            }
             const pledgeMet = pool.ownerStake >= pool.pledge;
             if (!pledgeMet) continue;
             // `reward` iterates `Map.lookup hk blocksMade`: a pool that produced no block in the
@@ -176,14 +189,19 @@ export function computeEpochRewards(input: RewardsInput): RewardsOutput {
             // Flooring the margin first and redistributing the remainder paid the operator 1
             // lovelace short and a member 1 long on some inputs (preview pool cb8ccb08…: 217 of
             // 640 pre-Conway epochs −1 on its leader reward vs Koios).
-            const operator = leaderShare(poolReward, pool.cost, pool.marginNum, pool.marginDen, pool.ownerStake, pool.stake);
+            // CIP-23: from Dijkstra the effective margin is max(declared, minPoolMargin).
+            let marginNum = pool.marginNum, marginDen = pool.marginDen;
+            if (p.protocolMajor >= 12 && (p.minPoolMarginNum ?? 0n) > 0n && (p.minPoolMarginDen ?? 0n) > 0n) {
+                if (marginNum * p.minPoolMarginDen! < p.minPoolMarginNum! * marginDen) { marginNum = p.minPoolMarginNum!; marginDen = p.minPoolMarginDen!; }
+            }
+            const operator = leaderShare(poolReward, pool.cost, marginNum, marginDen, pool.ownerStake, pool.stake);
             const operatorCred = pool.rewardAccount;
             add(operatorCred, operator);
             const owners = new Set(pool.owners);
             let membersTotal = 0n;
             for (const m of pool.members) {
                 if (owners.has(m.credential)) continue; // paid through the operator's owner share
-                const share = memberShare(poolReward, pool.cost, pool.marginNum, pool.marginDen, m.stake, pool.stake);
+                const share = memberShare(poolReward, pool.cost, marginNum, marginDen, m.stake, pool.stake);
                 if (share > 0n) {
                     add(m.credential, share);
                     membersTotal += share;

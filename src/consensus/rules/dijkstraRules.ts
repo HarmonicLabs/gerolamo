@@ -29,7 +29,7 @@ import { Cbor, LazyCborArray } from "@harmoniclabs/cbor";
 import type { ResolvedUtxo } from "./resolvedUtxo";
 import { utxoRefOf } from "./resolvedUtxo";
 import { addAll, addUnit, unitsOf, type UnitMap } from "./value";
-import { certDepositsAndRefunds, rewardAccountKey, type RuleSink } from "./ledgerChecks";
+import { certDepositsAndRefunds, rationalOf, rewardAccountKey, type Rational, type RuleSink } from "./ledgerChecks";
 
 export const DIJKSTRA_ERA = 8;
 export const isDijkstraEra = (era: number | bigint): boolean => Number(era) >= DIJKSTRA_ERA;
@@ -136,9 +136,17 @@ export interface DijkstraTxCheckInput {
     /** Are the balances exact (strict rules), and why not. */
     strict: boolean;
     why?: string;
+    /** CIP-23 minimum pool margin from protocol params (null/absent: no floor). */
+    minPoolMargin?: Rational | null;
+    /** False for a phase-2-invalid tx: cert effects (and the margin floor) are valid-only. */
+    isValid?: boolean;
+    /** Spent input refs (for the Plutus V4 spend/reference overlap rule). */
+    spendRefs?: readonly string[];
+    /** Does the top-level tx run a Plutus V4 script? */
+    neededV4?: boolean;
 }
 
-/** Guarding redeemers (tag 6) and the BLS / pledge-leverage gaps the POOL rule reports (bug 428). */
+/** Guarding redeemers (tag 6) and the BLS proof-of-possession gap the POOL rule reports (bug 428). */
 export function checkDijkstraGuarding(sink: RuleSink, t: { body: any; redeemers: readonly any[]; providedScripts: ReadonlyMap<string, { kind: "native" | "plutus" }> }): void {
     const guards = (t.body?.guards ?? []) as any[];
     const scriptGuards: Array<{ index: number; hash: string }> = [];
@@ -154,7 +162,6 @@ export function checkDijkstraGuarding(sink: RuleSink, t: { body: any; redeemers:
     for (const b of [t.body, ...subBodiesOf(t.body)]) for (const c of (b?.certs ?? []) as any[]) {
         if (c?.blsKey != null || c?.bls_key != null) sink.reports.push("POOL BLS proof-of-possession not verified yet (bug 428)");
     }
-    sink.reports.push("POOL max pledge leverage / min pool margin not enforced yet (bug 428)");
 }
 
 /** Keys (typed hex) of the credentials of a key-hash or credential guard list. */
@@ -180,6 +187,37 @@ export function checkDijkstraTx(sink: RuleSink, t: DijkstraTxCheckInput): void {
     for (const b of [body, ...subs]) for (const e of (b?.requiredTopLevelGuards ?? []) as any[]) required.set(guardKeys([e.credential]).values().next().value!, e);
     const missingGuards = [...required.keys()].filter((k) => !top.has(k));
     if (missingGuards.length) sink.failures.push(`MissingRequiredGuards: ${missingGuards.length} credential(s) required by a body are not top-level guards: ${missingGuards.slice(0, 2).map((k) => k.slice(0, 14) + "…").join(", ")}`);
+    // UTXO PtrPresentInCollateralReturn: the collateral return may not sit at a pointer address
+    const crAddr = body?.collateralReturn?.address;
+    if (body?.collateralReturn && (String(crAddr?.type ?? "").toLowerCase() === "pointer" || String(crAddr?.stakeCreds?.type ?? "").toLowerCase() === "pointer"))
+        sink.failures.push("PtrPresentInCollateralReturn: the collateral return address carries a stake pointer");
+    // CERTS CIP-23: pool registration/update margin >= protocol minPoolMargin (valid txs only, as ENTITIES)
+    if (t.isValid !== false && t.minPoolMargin && t.minPoolMargin.num > 0n) {
+        const min = t.minPoolMargin;
+        for (const b of [body, ...subs]) for (const c of (b?.certs ?? []) as any[]) {
+            if (Number(c?.certType) !== 3) continue;
+            const m = rationalOf(c?.poolParams?.margin) ?? { num: 0n, den: 1n };
+            if (m.num * min.den < min.num * m.den) sink.failures.push(`PoolMarginTooLow: pool ${hex(c?.poolParams?.operator).slice(0, 12)}… margin ${m.num}/${m.den} is below minPoolMargin ${min.num}/${min.den}`);
+        }
+    }
+    // Dijkstra ScriptContextConstructionError: a spent input cannot also be a reference input of a
+    // level running a Plutus V4 script (Dingo validateDijkstraPlutusV4ReferenceInputOverlap).
+    const overlapOf = (sb: any, spent: readonly string[]): string | null => {
+        const refs = new Set(((sb?.refInputs ?? []) as any[]).map(utxoRefOf).filter(Boolean) as string[]);
+        for (const r of spent) if (refs.has(r)) return r;
+        return null;
+    };
+    if (t.neededV4 && t.spendRefs) {
+        const ov = overlapOf(body, t.spendRefs);
+        if (ov) sink.failures.push(`ScriptContextConstructionError: input ${ov} is both spent and referenced in a Plutus V4 transaction`);
+    }
+    for (const st of subTransactionsOf(body)) {
+        const sb = st?.body ?? st;
+        const spent = ((sb?.inputs ?? []) as any[]).map(utxoRefOf).filter(Boolean) as string[];
+        const ov = overlapOf(sb, spent);
+        if (ov && (((st?.witnessSet?.plutusV4Scripts ?? []) as any[]).length > 0) && (((st?.witnessSet?.redeemers ?? []) as any[]).length > 0))
+            sink.failures.push(`ScriptContextConstructionError: sub-transaction input ${ov} is both spent and referenced in a Plutus V4 transaction`);
+    }
     // UTXOW MalformedGuardDatums (per body): key hashes and native scripts carry no datum, Plutus scripts carry one
     for (const b of [body, ...subs]) for (const e of (b?.requiredTopLevelGuards ?? []) as any[]) {
         const isScript = Number(e?.credential?.type) === 1;

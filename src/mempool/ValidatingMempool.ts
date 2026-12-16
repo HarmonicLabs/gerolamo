@@ -51,6 +51,8 @@ export interface MempoolLedgerView {
     rewardBalances(creds: string[]): Promise<Map<string, bigint> | undefined>;
     /** Registration / delegation state of stake credentials (keys `credKey(type, hex)`); null when unknown. */
     stake(creds: Array<{ hex: string; type: number }>): Promise<{ registered: Set<string>; delegated: Map<string, string> } | null>;
+    /** Conway: which of these key-hash reward accounts (typed hex) are delegated to a DRep; undefined when unknown. */
+    drepDelegated?(keys: string[]): Promise<Map<string, boolean> | undefined>;
     /** The network name for slot → time in the Plutus context (preview / preprod / mainnet). */
     epochNetwork(): string;
     /** Are the reward balances exact (nodeLedgerStore `ledgerStateExact`)? The withdrawal-amount rule is strict only then. Absent: not exact. */
@@ -79,6 +81,8 @@ interface Entry {
     steps: bigint;
     refBytes: number;
     phase2: MempoolPlutusResult["verdict"] | "none";
+    /** Slot the phase-2 verdict was computed at; a revalidation at another slot re-runs it. */
+    phase2Slot: bigint | null;
     addedAt: number;
 }
 
@@ -289,7 +293,7 @@ export class ValidatingMempool {
         }
 
         const { mem, steps } = totalExUnits(tx);
-        const entry: Entry = { tx, ticket: this.nextTicket++, wits, bytes: tx.size + PER_TX_OVERHEAD, mem, steps, refBytes: txRefScriptBytes(tx, look.resolved), phase2, addedAt: Date.now() };
+        const entry: Entry = { tx, ticket: this.nextTicket++, wits, bytes: tx.size + PER_TX_OVERHEAD, mem, steps, refBytes: txRefScriptBytes(tx, look.resolved), phase2, phase2Slot: phase2 !== "none" ? slot : null, addedAt: Date.now() };
         const m = this.measures(), cap = this.capacity(state);
         if (m.bytes.size + entry.bytes > cap.bytes || m.exUnitsMemory.size + mem > cap.mem || m.exUnitsSteps.size + steps > cap.steps || m.referenceScriptsBytes.size + entry.refBytes > cap.refBytes) {
             return this.reject(tx.txId, [LedgerF.mempoolFailure("mempool is full")], ["mempool full"], t0, source);
@@ -398,7 +402,21 @@ export class ValidatingMempool {
             }
             else for (const w of (e.tx.body.withdrawals?.map ?? []) as any[]) { const k = rewardAccountKey(w.rewardAccount); if (balances.has(k)) balances.set(k, 0n); }
         }
-        return { resolved, pools, rewardBalances: balances, stake, exactness: this.opts.view.exactness?.() };
+        // Conway DRep-delegated withdrawal rule: key withdrawal accounts' delegation at the tip,
+        // plus the DRep-delegating certificates of earlier mempool transactions.
+        const wdKeys = tx.withdrawals.filter((w) => w.credType === 0).map((w) => w.credHex.toLowerCase());
+        const rawDrep = wdKeys.length && this.opts.view.drepDelegated ? await this.opts.view.drepDelegated([...new Set(wdKeys)]) : undefined;
+        const drepDelegated = rawDrep ? new Map(rawDrep) : undefined;
+        if (drepDelegated) for (const e of before) if (e.tx.isValid) {
+            for (const b of [...subBodiesOf(e.tx.body), e.tx.body]) for (const c of (b?.certs ?? []) as any[]) {
+                const cred = c.stakeCredential; if (!cred) continue;
+                const key = credKey(Number(cred.type) === 1 || cred.type === "script" ? 1 : 0, String(cred.hash?.toString?.() ?? "").toLowerCase());
+                const t = Number(c.certType);
+                if (t === 9 || t === 10 || t === 12 || t === 13) drepDelegated.set(key, true);
+                else if (t === 1 || t === 8) drepDelegated.delete(key);
+            }
+        }
+        return { resolved, pools, rewardBalances: balances, stake, exactness: this.opts.view.exactness?.(), drepDelegated };
     }
 
     private async verifyWitnesses(tx: MempoolTx): Promise<WitnessVerdict> {
@@ -490,7 +508,16 @@ export class ValidatingMempool {
         for (const e of list) {
             const look = await this.lookups(e.tx, { spent, created }, kept);
             const r = evaluateMempoolPhase1(e.tx, state, look, e.wits);
-            if (!r.failures.length) {
+            let keep = !r.failures.length;
+            // A cached phase-2 verdict belongs to the slot it was computed at: re-run it when
+            // revalidating at another slot (state, resolved inputs and the epoch clock moved).
+            if (keep && e.phase2 !== "none" && e.phase2Slot !== slot) {
+                const res = await this.runPlutus(e.tx, look.resolved, state);
+                e.phase2 = res.verdict;
+                e.phase2Slot = slot;
+                if ((res.verdict === "failed" && this.opts.rejectFailedPlutus) || (res.verdict === "unchecked" && this.opts.rejectUncheckedPlutus)) keep = false;
+            }
+            if (keep) {
                 kept.push(e);
                 this.applyToOverlay(e.tx, spent, created);
             }

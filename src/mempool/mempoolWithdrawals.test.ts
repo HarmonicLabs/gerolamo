@@ -28,10 +28,10 @@ const FEE = 200_000n;
 const REWARD = 5_000_000n;
 const src = "22".repeat(32);
 
-/** An exact store holding one registered key account (delegated to always-abstain) with `REWARD`. */
-function ledger(asked: string[]): MempoolLedgerView {
+/** An exact store holding one registered key account with `REWARD`, optionally delegated to a DRep. */
+function ledger(asked: string[], drep: "abstain" | null = "abstain"): MempoolLedgerView {
     const utxo = new Map<string, ResolvedUtxo>([0, 1].map((i) => [`${src}:${i}`, { ref: `${src}:${i}`, address: addr, value: new Map([["lovelace", 50_000_000n]]), referenceScriptHash: null, hasDatum: false }]));
-    const gov: Partial<GovLedgerView> = { accountRegistered: (c) => c === stake, accountDRep: (c) => (c === stake ? { kind: "abstain" } : null), accountBalance: (c) => (c === stake ? REWARD : null), accountDeposit: () => null, drepRegistered: () => null, poolRegistered: () => null, poolVrf: () => null, registeredVrfs: () => null, treasury: () => null, balancesExact: () => ({ exact: true, why: "" }) };
+    const gov: Partial<GovLedgerView> = { accountRegistered: (c) => c === stake, accountDRep: (c) => (c === stake ? (drep ? { kind: drep } : null) : null), accountBalance: (c) => (c === stake ? REWARD : null), accountDeposit: () => null, drepRegistered: () => null, poolRegistered: () => null, poolVrf: () => null, registeredVrfs: () => null, treasury: () => null, balancesExact: () => ({ exact: true, why: "" }) };
     return {
         tip: async () => ({ slot: 1000n, hash: "00".repeat(32) }),
         state: async (slot) => ({ slot, params, genesis: null, network: "testnet" }),
@@ -39,6 +39,7 @@ function ledger(asked: string[]): MempoolLedgerView {
         pools: async () => new Set(),
         rewardBalances: async (creds) => { asked.push(...creds); return new Map(creds.map((c) => [c, c === stake ? REWARD : 0n])); },
         stake: async (creds) => ({ registered: new Set(creds.filter((c) => c.hex === stake && c.type === 0).map((c) => credKey(c.type, c.hex))), delegated: new Map() }),
+        drepDelegated: async (keys) => new Map(keys.map((k) => [k, k === stake && drep != null])),
         epochNetwork: () => "preview",
         exactness: () => ({ exact: true, why: "" }),
         govLedgerView: async () => gov as GovLedgerView,
@@ -70,5 +71,14 @@ describe("mempool withdrawals (bug 404)", () => {
         const again = await mp.addTx(withdrawTx(1, REWARD));
         expect(again.ok).toBe(false);
         expect((await mp.addTx(withdrawTx(1, 0n))).ok).toBe(true);
+    });
+
+    test("a registered key withdrawal account must be delegated to a DRep", async () => {
+        const mp = new ValidatingMempool({ view: ledger([], null) });
+        const r = await mp.addTx(withdrawTx(0, REWARD));
+        expect(r.ok).toBe(false);
+        if (!r.ok) expect(r.reasons.join(" ")).toContain("ConwayWdrlNotDelegatedToDRep");
+        const mp2 = new ValidatingMempool({ view: ledger([], "abstain") });
+        expect((await mp2.addTx(withdrawTx(0, REWARD))).ok).toBe(true);
     });
 });

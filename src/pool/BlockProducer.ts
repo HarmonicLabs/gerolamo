@@ -22,7 +22,6 @@ import { readEpochParamsRaw } from "../consensus/epochParams";
 import { epochForSlot, epochLengthSlots, firstSlotOfEpoch, type EpochNetwork } from "../utils/epochFromSlotCalculations";
 import { logger } from "../utils/logger";
 import { assembleBody, splitTx, type TxParts } from "./bodyAssembly";
-import { parseDijkstraMempoolTx } from "../mempool/mempoolTx";
 import { EMPTY_BODY, forgeBlock, type BodySegments } from "./forge";
 import {
     checkOperationalCert, evolveKesTo, kesEvolution, kesKeyFromAgent, kesPeriodOfSlot, kesProbe, loadColdVerificationKey, loadKesSigningKey, loadVrfSigningKey, poolIdOf, readOperationalCert, vrfKeyHashOf, zeroise,
@@ -83,8 +82,8 @@ export interface ProducerNode {
     mempoolTxs(): Promise<Array<{ hash: Uint8Array; bytes: Uint8Array }>>;
     /**
      * The validating mempool's snapshot for a block at `slot`: every transaction re-applied at
-     * that slot in mempool order, cut to the block's capacity. When present it replaces
-     * `mempoolTxs` + `txSanity` (and the periodic sweep: the mempool prunes itself on each tip).
+     * that slot in mempool order, cut to the block's capacity. The only source of forge
+     * candidates: without it the block is empty (no unvalidated fallback).
      */
     mempoolSnapshot?(slot: bigint): Promise<Array<{ hash: Uint8Array; bytes: Uint8Array }>>;
     dropFromMempool(hashes: Uint8Array[]): Promise<void>;
@@ -233,6 +232,8 @@ export class BlockProducer {
     private forged = 0;
     private lastError: string | null = null;
     private forging = false;
+    /** Warned once that no validating mempool snapshot is wired (blocks are forged empty). */
+    private noSnapshotWarned = false;
 
     constructor(private readonly cfg: ProducerKeysConfig, private readonly node: ProducerNode) {
         this.kesSource = kesSourceOf(cfg);
@@ -642,32 +643,17 @@ export class BlockProducer {
             try { const g = await this.node.greetingTx(); if (g) { greeting = splitTx(g.hash, g.bytes); txs.push(greeting); } }
             catch (err) { logger.warn(`Block producer: greeting transaction not built: ${(err as Error)?.message ?? err}`); }
         }
-        // Mempool transactions: the validating mempool's snapshot for this slot (re-applied in
-        // order, within the block's capacity), or — without one — the stored transactions minus
-        // what cannot be in this block (expired, spent inputs; at 08:44 UTC 2026-09-12 an
-        // unvalidated mempool held 69 transactions of which most were stale).
-        const validated = !!this.node.mempoolSnapshot;
-        // Dijkstra (era 8): the mempool now validates the era-8 form (bug 432); a snapshot entry is
-        // the canonical block transaction. The unvalidated shared mempool holds mempool-form bytes,
-        // so those are converted before splitTx.
-        const candidates = validated ? await this.node.mempoolSnapshot!(slot) : await this.node.mempoolTxs();
-        const stale = new Set<string>();
-        if (!validated && this.node.txSanity && candidates.length) {
-            try { for (const h of await this.node.txSanity(candidates, slot)) stale.add(Buffer.from(h).toString("hex")); }
-            catch (err) { logger.warn(`Block producer: mempool sanity check failed: ${(err as Error)?.message ?? err}`); }
+        // Mempool transactions come only from the validating mempool's snapshot for this slot
+        // (re-applied in order, within the block's capacity). Without a snapshot the block is
+        // empty: the unvalidated shared mempool is never a fallback (audit slice 5).
+        if (!this.node.mempoolSnapshot && !this.noSnapshotWarned) {
+            this.noSnapshotWarned = true;
+            logger.warn("Block producer: no validating mempool snapshot available; forging empty blocks until the mempool is ready");
         }
+        const candidates = this.node.mempoolSnapshot ? await this.node.mempoolSnapshot(slot) : [];
         for (const t of candidates) {
-            if (stale.has(Buffer.from(t.hash).toString("hex"))) continue;
-            try {
-                let bytes = t.bytes, hash = t.hash;
-                if (!validated && this.node.era >= 8) {
-                    const parsed = parseDijkstraMempoolTx(bytes);
-                    bytes = parsed.blockBytes; hash = parsed.blockTxIdBytes;
-                }
-                txs.push(splitTx(hash, bytes, this.node.era));
-            } catch { /* malformed: leave it, the mempool owner drops it */ }
+            try { txs.push(splitTx(t.hash, t.bytes, this.node.era)); } catch { /* malformed: leave it, the mempool owner drops it */ }
         }
-        if (stale.size) { logger.warn(`Block producer: ${stale.size} stale transaction(s) left out of slot ${slot} (${txs.length} candidates left)`); this.node.dropFromMempool(candidates.filter((t) => stale.has(Buffer.from(t.hash).toString("hex"))).map((t) => t.hash)).catch(() => undefined); }
         // Our rules name the transactions they reject ("tx[i]: …"): drop those and retry within a
         // time budget, then ALWAYS the empty body (2026-09-12 08:44 UTC: five rounds of peeling
         // two or three at a time ended with the slot marked invalid and no empty attempt).

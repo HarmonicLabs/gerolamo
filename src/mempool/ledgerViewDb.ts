@@ -5,7 +5,7 @@
  */
 import { fromHex } from "@harmoniclabs/uint8array-utils";
 import { getChainTip, getDelegationsByCredentials, getStakeByCredentials } from "../db";
-import { getUtxoRowsByRefs, registeredPools, rewardBalancesFor } from "../db/rulesQueries";
+import { getUtxoRowsByRefs, registeredPools, rewardBalancesFor, drepDelegatedFor } from "../db/rulesQueries";
 import { getEpochBodyParams } from "../consensus/epochParams";
 import { credKey } from "../consensus/certificateRules";
 import { resolvedFromRow, type ResolvedUtxo } from "../consensus/rules/resolvedUtxo";
@@ -42,6 +42,7 @@ export function dbLedgerView(config: any): MempoolLedgerView {
         pools: (ids) => withReadOnlyConnection(() => registeredPools(ids)),
         rewardBalances: (creds) => withReadOnlyConnection(() => rewardBalancesFor(creds)),
         stake: (creds) => withReadOnlyConnection(() => stakeOf(creds)),
+        drepDelegated: (keys) => withReadOnlyConnection(() => drepDelegatedFor(keys)),
         epochNetwork: () => getEpochNetwork(),
         exactness: () => ledgerStateExact(),
     };

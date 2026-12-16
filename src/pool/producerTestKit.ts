@@ -51,6 +51,7 @@ export function fakeNode(clock: { now: number }, window: bigint, adopted: Uint8A
         maxBlockBodySize: async () => 90_112,
         lastOnChainOpcertCounter: async () => null,
         mempoolTxs: async () => (o.txs ?? []).map((bytes, i) => ({ hash: new Uint8Array(32).fill(i + 1), bytes })),
+        mempoolSnapshot: async () => (o.txs ?? []).map((bytes, i) => ({ hash: new Uint8Array(32).fill(i + 1), bytes })),
         dropFromMempool: async () => {},
         adopt: async (bytes) => {
             o.onAdopt?.(bytes);

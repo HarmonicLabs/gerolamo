@@ -4,7 +4,7 @@ import { Address, Credential, CredentialType, DijkstraTx, DijkstraTxBody, Dijkst
 import { blake2b_256 } from "@harmoniclabs/crypto";
 import { fromHex, toHex } from "@harmoniclabs/uint8array-utils";
 import { readFileSync } from "node:fs";
-import { evaluateDijkstraMempoolPhase1 } from "./conwayMempoolRules";
+import { evaluateDijkstraMempoolPhase1, totalExUnits } from "./conwayMempoolRules";
 import { checkDijkstraGuarding } from "../consensus/rules/dijkstraRules";
 import type { MempoolLedgerState, MempoolLookups, WitnessVerdict } from "./conwayMempoolRules";
 import { ValidatingMempool, type MempoolLedgerView } from "./ValidatingMempool";
@@ -62,6 +62,14 @@ describe("Dijkstra mempool (bug 432)", () => {
         const block = Cbor.parse(parsed.blockBytes) as CborArray;
         expect(block.array.length).toBe(4);
         expect((block.array[3] as any).simple).toBe(true);
+    });
+    test("measures include sub-transaction redeemers' ExUnits", () => {
+        const parsed = parseMempoolTx(golden, 8);
+        const top = totalExUnits({ ...parsed, subTransactions: [] });
+        const sub = totalExUnits({ ...parsed, witnessSet: {}, subTransactions: parsed.subTransactions });
+        expect(sub.mem > 0n || sub.steps > 0n).toBe(true);
+        const all = totalExUnits(parsed);
+        expect(all).toEqual({ mem: top.mem + sub.mem, steps: top.steps + sub.steps });
     });
     test("the block form is byte-identical to the hashTx input and survives splitTx (era 8)", () => {
         const parsed = parseMempoolTx(golden, 8);

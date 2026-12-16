@@ -67,7 +67,7 @@ optionally produces blocks there, exercising the Dijkstra rules on a live chain.
 |---|---|---|---|
 | D1 | Musashi fixtures + genesis in the repo (`src/consensus/__fixtures__/dijkstra/musashi*` from Dingo 14f789e: shelley + dijkstra genesis, header/block hex) | fixtures committed, dijkstra tests green | done (decode tests) |
 | D2 | `src/config/musashi/`: network magic 164, genesis files, era starts, `dijkstra-genesis.json`, topology | config loads, epoch geometry + hard-fork history from genesis || done (`c0a5068` src/config/musashi/, magic 164) |
-| D3 | Sync: instance follows Musashi from genesis; Dijkstra headers (12-field), bodies, legacy blocks, sub-tx decode+apply validate | tip tracks the network, 0 header failures | blocked (2026-12-16 smoke: peer reachable, tip 0; stale config + genesis extraConfig injection + worker flag; see `docs/musashi-sync.md`) | BLOCKED: live Musashi genesis differs (a0aac062…, 2026-12-03 vs fixtures 1944510a…/2026-09-07); book overlay needs genesis-staking injection (issuer not a registered pool). See docs/musashi-sync.md (`2bff78d`). |
+| D3 | Sync: instance follows Musashi from genesis; Dijkstra headers (12-field), bodies, legacy blocks, sub-tx decode+apply validate | tip tracks the network, 0 header failures | in progress (2026-12-16 smoke at `06148e8` + null-prev_hash patch: 9,711 blocks applied, tip 194,176, epoch 8, era Conway, 0 header validation/leader failures; then stalled on a separate fork/chain-selection mismatch at slot 194,424; see `docs/musashi-sync.md`) |
 | D4 | Run: relay + (optional) producer on `.190`-style host alongside preprod/devnet (distinct port + keys) | `/metrics` tip + peers; producer schedules without forging errors | next |
 | D5 | Dijkstra live exercise: blocks with sub-transactions, guards, required datums, account balance intervals; parity with Dingo on the same blocks | conformance suite + sub-tx tests green against Musashi blocks | next |
 | D6 | Producer on Musashi (if keys granted): forged block adopted; full Dijkstra rule enforcement (margin floor, pledge leverage, overlap...) closed before claiming parity | forged block visible + A5 closed | after D5 |
@@ -86,5 +86,5 @@ optionally produces blocks there, exercising the Dijkstra rules on a live chain.
 | Audit | criticals closed; highs open (A3-A6) | A3 consensus highs |
 | Perf | baseline only | B2-B4 profiling |
 | Mainnet | producer live, 0 slots in 674 | C3 epoch 675 watch (Dec 20) |
-| Musashi | fixtures + D2 config; D3 smoke peer reachable but tip 0 (blocked: stale config/genesis injection, see `docs/musashi-sync.md`) | refresh config + unblock D3 |
+| Musashi | fixtures + D2 config; D3 sync applies 9,711 blocks to tip 194,176 (epoch 8, 0 header failures) after the null-prev_hash fix; stalls on a separate fork at slot 194,424 (see `docs/musashi-sync.md`) | resolve fork/chain-selection on Musashi |
 | Product | - | E |

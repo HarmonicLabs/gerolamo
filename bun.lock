@@ -42,6 +42,7 @@
     },
   },
   "patchedDependencies": {
+    "@harmoniclabs/cardano-ledger-ts@vendor/harmoniclabs-cardano-ledger-ts-0.6.1.tgz": "patches/@harmoniclabs%2Fcardano-ledger-ts@vendor%2Fharmoniclabs-cardano-ledger-ts-0.6.1.tgz.patch",
     "@harmoniclabs/ouroboros-miniprotocols-ts@0.0.6-dev0": "patches/@harmoniclabs%2Fouroboros-miniprotocols-ts@0.0.6-dev0.patch",
     "@harmoniclabs/plutus-machine@3.0.3": "patches/@harmoniclabs%2Fplutus-machine@3.0.3.patch",
     "@harmoniclabs/plutus-data@vendor/harmoniclabs-plutus-data-2.1.0.tgz": "patches/@harmoniclabs%2Fplutus-data@vendor%2Fharmoniclabs-plutus-data-2.1.0.tgz.patch",

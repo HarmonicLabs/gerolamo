@@ -86,3 +86,17 @@ Host `bakon@192.168.1.190` was offline (`No route to host`); VM 113 (`gerolamo-p
 - Relay stopped cleanly (`Shutdown complete`).
 
 D3 status: **still blocked** at HEAD `ed9cd73` (measured 21:54–21:58 UTC) — stale genesis and `extraConfig` injection are fixed (2 UTxOs, 1 pool, 1 account seeded; 0 crypto/leader failures), but no block applies because the first block's Conway header body with null `prev_hash` cannot be decoded by the bundled `cardano-ledger-ts`.
+
+## Re-run 2026-12-16 22:49:28-23:08:39 UTC (HEAD `06148e8` + null-prev patch)
+
+Host `bakon@192.168.1.182`; fresh dir `~/gerolamo/musashi-run3` (API `3076`, n2n `3077`, role `relay`, `syncFromGenesis:true`, both `ExperimentalHardForksEnabled` and `experimentalHardForksEnabled`). `src/`, `patches/`, `package.json` and `bun.lock` were synced into `~/gerolamo/node`; `~/.bun/bin/bun install --ignore-scripts` reapplied the new patch and printed the patched `ConwayHeaderBody` lines (`_isNullPrevHash`). Log: `~/gerolamo/musashi-run3/run.log`.
+
+- Genesis: `Genesis extraConfig: 2 initial fund(s), 1 pool(s), 1 account(s) seeded`; `Full validation` strict.
+- The saved slot-41 block (`musashi-block-41.hex`, header hash `36e11924661020acc39f0314b8e2e9d8e51a9e921f1395dbfeb2b211a31fa585`, blockNo 0) now decodes: its Conway header body maps CBOR null `prev_hash` to `undefined`. The unit test `src/consensus/blockHeaderParser.nullPrev.test.ts` covers the saved bytes through `blockParser`.
+- Header failures: `Header validation FAILED = 0`, `Header validation failed = 0`, `Header leader rule failed = 0`; `Block body validation failed = 0`, `SYNC HALTED = 0`, `invalid cbor for ConwayHeaderBody = 0`.
+- Measured at 570 s uptime (`/metrics`): `tipSlot:"194176"`, `sync.blocksApplied:9711`, `epoch:8`, `era:7` (`Conway`), `utxoCount:11032`, `sync.halted:null`, `sync.bodyValidation:"strict"`, `sync.pendingHeaders:17`; `Full validation` note. Peers hot 6 (later 4), peerTipSlot `1,205,794` (log handshake producer tip `1,205,351`).
+- Epochs 0..8 began; epoch 0 snapshot was 1 pool / 900,000,000 lovelace active, epoch 8 was 24 pools / 51,356,966,660,360 lovelace active. Node was SIGTERM stopped at 23:08:39 UTC (`Shutdown complete`).
+- Separate follow-on stall: from 22:54:53 UTC the primary `54.171.221.226:3001` repeatedly sent header at slot `194424` with parent `70632ec964ae…` that does not chain onto the local tip `83945f0bbe93…` (`1280` restart loops, so the tip stayed at 194,176). Verifier peers agree at slot `239497` and report tips `277k-278k`; `/metrics.sync` has no `chainSelection` field (default `legacy` chain selection, not Praos fork choice). This is a separate fork/chain-selection issue, not a header-check or decoder failure.
+- Supplementary `--chain-selection praos` run (`musashi-run4`, API `3078`, n2n `3079`, 23:15:26-23:25:36 UTC, fresh dir) also stopped around slot `194020` (`9,702` blocks applied, epoch 8, era Conway, 0 header failures; `chainSelection.mode:"praos"`, `switches:0`, `extendsPromoted:0`, `decisions:934`) with the same primary header at slot `194424` (parent `70632ec964ae…` != our tip `83945f0bbe93…`); it did not get past the fork.
+
+D3 status: **slot-41 blocker fixed, still not at network tip** (measured 22:58 UTC at HEAD `06148e8` + patch) — sync applies blocks from genesis through epoch 8 (tip slot 194,176, 9,711 blocks applied, era Conway, 0 header validation/leader failures), then stalls on the separate primary-chain fork mismatch at slot 194,424.

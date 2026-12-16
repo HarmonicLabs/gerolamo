@@ -1,0 +1,607 @@
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: ValidationPool: 1 header-validation worker(s)
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 01e847e7a3944248 (local, 294 B, 270.9 ms); 1 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 9814b62ac2af19e1 (local, 294 B, 2.4 ms); 2 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 1fbd1eaeb5d1968b (local, 294 B, 1.4 ms); 3 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept e6a8d06d93f1f329 (local, 294 B, 1.4 ms); 4 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 0741a05f53034c11 (local, 294 B, 1.3 ms); 5 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept f899e7e2b06fb6c5 (local, 294 B, 1.4 ms); 6 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 783673ce1a4ee0e6 (local, 294 B, 1.4 ms); 7 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 449a1b4d296a96c9 (local, 294 B, 1.5 ms); 8 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 832901272a9423b8 (local, 294 B, 1.3 ms); 9 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept a23a3b8e3ae07981 (local, 294 B, 1.3 ms); 10 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 951bad8afa12921a (local, 294 B, 1.5 ms); 11 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 1f5115928551bd25 (local, 294 B, 1.9 ms); 12 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 89e247edbadc948c (local, 294 B, 1.5 ms); 13 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 548c9b1a90b505a4 (local, 294 B, 1.1 ms); 14 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 67c36381ca8135fa (local, 294 B, 1.0 ms); 15 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 7048e840952714f9 (local, 294 B, 1.1 ms); 16 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 5cfe16d3f4b8559a (local, 294 B, 1.1 ms); 17 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept c34b04fac15041fa (local, 294 B, 1.3 ms); 18 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 1abf5f1445601b3b (local, 294 B, 1.3 ms); 19 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 260d88b4c088781f (local, 294 B, 1.4 ms); 20 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 68d141c00664eb7f (local, 294 B, 1.3 ms); 21 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept a8f0c21029ded501 (local, 294 B, 1.2 ms); 22 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 40aa842b36c2a7b6 (local, 294 B, 1.0 ms); 23 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 9b9bdf048b66fb47 (local, 294 B, 1.1 ms); 24 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 58a7b2da6ec4f285 (local, 294 B, 1.8 ms); 25 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept dc81bbc37f135aea (local, 294 B, 1.0 ms); 26 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept d4217b44caeda900 (local, 294 B, 1.0 ms); 27 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept dafcb5564ed198d7 (local, 294 B, 1.0 ms); 28 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 50a457d0f3c8ddbc (local, 294 B, 1.0 ms); 29 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 4bb59c3582f166f1 (local, 294 B, 0.8 ms); 30 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept ddc98e8be44d5aa9 (local, 294 B, 0.9 ms); 31 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept ab53d41878dfee0f (local, 294 B, 0.9 ms); 32 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 2e190785b3d17d05 (local, 294 B, 1.0 ms); 33 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept fc54878d572bbec6 (local, 294 B, 1.4 ms); 34 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept b07e2f459a7f9186 (local, 294 B, 1.3 ms); 35 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 1e2b7ab75a3cc64d (local, 294 B, 1.3 ms); 36 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 3d26ec0a3817ddaa (local, 294 B, 0.8 ms); 37 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept c3477033832e5ffc (local, 294 B, 1.0 ms); 38 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 559e69696cae3e18 (local, 294 B, 1.0 ms); 39 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 152cff76213cd0c4 (local, 294 B, 0.8 ms); 40 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept dc93411202ef10c0 (local, 294 B, 0.9 ms); 41 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept d2b46d1981a0b823 (local, 294 B, 0.9 ms); 42 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept c63a629cd205637f (local, 294 B, 0.9 ms); 43 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept cb3c8fbc1c015efc (local, 294 B, 0.8 ms); 44 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 3113a572b2d14b5d (local, 294 B, 0.8 ms); 45 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 15f9f0c51111e14e (local, 294 B, 0.8 ms); 46 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 868596cc5dac4574 (local, 294 B, 0.8 ms); 47 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept bc3c3bcba4bdb5e5 (local, 294 B, 1.5 ms); 48 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept aabaca6283ca94ed (local, 294 B, 1.1 ms); 49 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 02c033dd75f788c7 (local, 294 B, 1.1 ms); 50 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 0b197b0d9e6370f3 (local, 294 B, 1.3 ms); 51 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 99d1a8d037ce2565 (local, 294 B, 1.2 ms); 52 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 2dfd34cf1412894b (local, 294 B, 1.0 ms); 53 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 4f2f2266f3b58aa1 (local, 294 B, 1.0 ms); 54 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept aca7f7c19c08d740 (local, 294 B, 1.0 ms); 55 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept a0f2a37d1aa4e94f (local, 294 B, 1.0 ms); 56 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept af05993de9c7b551 (local, 294 B, 1.0 ms); 57 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 4a2478fa1abe22ef (local, 294 B, 0.9 ms); 58 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 8fd0bb9085c83131 (local, 294 B, 0.9 ms); 59 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 1e0adb1b7d17c357 (local, 294 B, 0.8 ms); 60 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept e56120f85a9d5b21 (local, 294 B, 0.9 ms); 61 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 6dc18e21ac15dff4 (local, 294 B, 0.9 ms); 62 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 291f52adfe9b8d93 (local, 294 B, 0.8 ms); 63 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 1acf12ab6ffe0fc2 (local, 294 B, 0.9 ms); 64 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept f391913e6e89ff48 (local, 294 B, 0.8 ms); 65 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 1bf40887ca1c837f (local, 294 B, 0.9 ms); 66 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 603b34855bea9fce (local, 294 B, 1.0 ms); 67 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept d63415c7709152db (local, 294 B, 1.7 ms); 68 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept fb85bd26ed2893e4 (local, 294 B, 1.0 ms); 69 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept a04c431364a77c8d (local, 294 B, 0.8 ms); 70 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 90354c39b8b2716d (local, 294 B, 0.8 ms); 71 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept f770370327da8014 (local, 294 B, 1.0 ms); 72 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 9e7222023371f4e3 (local, 294 B, 1.1 ms); 73 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 5f40d3ea55ad768f (local, 294 B, 0.9 ms); 74 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept e26a2d0ca0ec649d (local, 294 B, 0.9 ms); 75 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 38d52a828bc13551 (local, 294 B, 0.8 ms); 76 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 261b58d0d62324a3 (local, 294 B, 0.7 ms); 77 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept bf479fd64696655b (local, 294 B, 0.9 ms); 78 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept bae6dd21564d985d (local, 294 B, 0.9 ms); 79 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept ee34175e7debaa4a (local, 294 B, 0.9 ms); 80 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 08cd9c0632497a97 (local, 294 B, 1.0 ms); 81 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept fcc49ada4f14430e (local, 294 B, 0.9 ms); 82 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 6529906f2a7ab168 (local, 294 B, 1.0 ms); 83 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept cfb9cfc8618855cb (local, 294 B, 1.4 ms); 84 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 8dfe0e4c04ffabaf (local, 294 B, 1.3 ms); 85 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 1ba68895449b3fbb (local, 294 B, 0.9 ms); 86 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 4ca6a757f2058cea (local, 294 B, 0.8 ms); 87 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept f0a0b1317e1114f1 (local, 294 B, 0.8 ms); 88 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 4765d2fa15fa0f09 (local, 294 B, 1.0 ms); 89 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 93010d82594631e7 (local, 294 B, 1.0 ms); 90 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept a68a595d116f17e7 (local, 294 B, 2.0 ms); 91 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept a62a835977ba0daa (local, 294 B, 1.0 ms); 92 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept e0db06299e32b4a0 (local, 294 B, 0.9 ms); 93 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 7f133da5ba348597 (local, 294 B, 0.8 ms); 94 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 5418316fec1971c8 (local, 294 B, 0.8 ms); 95 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept b55a3b35e600f84a (local, 294 B, 0.9 ms); 96 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 843042a1fec54cc4 (local, 294 B, 1.0 ms); 97 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept f08d8f89ce0b3502 (local, 294 B, 1.0 ms); 98 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept df63228c5985d48c (local, 294 B, 1.1 ms); 99 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 0b8a945b1cc68bc9 (local, 294 B, 1.2 ms); 100 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 1bb4b7eaaa6128b6 (local, 294 B, 1.2 ms); 101 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 017865a0eecb16bf (local, 294 B, 1.1 ms); 102 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept c3fc2c366d93a502 (local, 294 B, 1.0 ms); 103 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 64212ef45dd41299 (local, 294 B, 0.8 ms); 104 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 0c78056191497313 (local, 294 B, 0.8 ms); 105 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 484d574b797d68cb (local, 294 B, 0.7 ms); 106 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept eb3d1ae49ddb88b8 (local, 294 B, 0.9 ms); 107 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 47ee510eb0658cce (local, 294 B, 0.9 ms); 108 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 905e6eb3410fdf93 (local, 294 B, 0.9 ms); 109 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 28a9b5916e42e10c (local, 294 B, 0.8 ms); 110 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 0c04905692481130 (local, 294 B, 0.8 ms); 111 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept ccb1c73e491527f0 (local, 294 B, 0.7 ms); 112 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept a757bafb3192f77e (local, 294 B, 0.9 ms); 113 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept fb5fa76ca279cec6 (local, 294 B, 1.6 ms); 114 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 5569051f98ccc93a (local, 294 B, 0.8 ms); 115 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept ee00f661d576a224 (local, 294 B, 1.0 ms); 116 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 4ce872c41bdf81f8 (local, 294 B, 0.9 ms); 117 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 22598cef07d2dec2 (local, 294 B, 0.9 ms); 118 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 9114c6e709e65034 (local, 294 B, 0.8 ms); 119 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept cd244cdc22cf96f8 (local, 294 B, 1.0 ms); 120 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept b53d0c2fbacd97e8 (local, 294 B, 0.9 ms); 121 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept e403fd46bf0726d5 (local, 294 B, 0.8 ms); 122 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept c6da8a7e4ba0f4b3 (local, 294 B, 0.8 ms); 123 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept da35e070bfae6e16 (local, 294 B, 0.8 ms); 124 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 1441c2f2fbf88d3c (local, 294 B, 0.8 ms); 125 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept af1f6eea5e7a77e9 (local, 294 B, 2.7 ms); 126 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 3b97c750ec371dfb (local, 294 B, 1.0 ms); 127 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 6f6d443204d46f1a (local, 294 B, 0.9 ms); 128 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 95b01bc2aa7cfcd2 (local, 294 B, 0.8 ms); 129 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept fa3de21a68d5dfa7 (local, 294 B, 0.9 ms); 130 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 55d522f5f72bff7f (local, 294 B, 0.9 ms); 131 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 54c8975cd342156c (local, 294 B, 0.8 ms); 132 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 37073d67be293180 (local, 294 B, 0.9 ms); 133 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 412821a910792af6 (local, 294 B, 0.8 ms); 134 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 520394aef4b7cf05 (local, 294 B, 0.9 ms); 135 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 6358f6003114eb05 (local, 294 B, 0.7 ms); 136 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 4bd5875a4451a01d (local, 294 B, 1.4 ms); 137 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 6e39ad8be450f35f (local, 294 B, 0.8 ms); 138 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 763f8155a90e38ec (local, 294 B, 0.8 ms); 139 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 7c60c8e9e0900618 (local, 294 B, 0.9 ms); 140 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 95252ed37efdbb6e (local, 294 B, 0.8 ms); 141 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 470bf911d7127442 (local, 294 B, 0.9 ms); 142 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept cadd78a99adfee63 (local, 294 B, 0.9 ms); 143 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept b462c60d461f4d19 (local, 294 B, 0.9 ms); 144 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 99ff4b42869b6210 (local, 294 B, 0.8 ms); 145 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 774efb9897bca137 (local, 294 B, 0.8 ms); 146 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 3edf6207c40e7c4e (local, 294 B, 0.8 ms); 147 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 6201be1507de5498 (local, 294 B, 0.9 ms); 148 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 2f47296eb56403f0 (local, 294 B, 0.9 ms); 149 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 9d975731e166d181 (local, 294 B, 0.9 ms); 150 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 7e621d3c40d76074 (local, 294 B, 1.0 ms); 151 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 7779ab0140b371de (local, 294 B, 1.1 ms); 152 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 2b3d92f05aec117c (local, 294 B, 1.2 ms); 153 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept c5c4c0607b07b9d2 (local, 294 B, 0.9 ms); 154 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept b454dc6d2943b68a (local, 294 B, 0.8 ms); 155 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 934ef2ee2b94b5f3 (local, 294 B, 1.0 ms); 156 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 7fc434c1b49bc022 (local, 294 B, 1.0 ms); 157 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept dcfe23a9aafcd23b (local, 294 B, 0.9 ms); 158 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept b01aa678b2c025dd (local, 294 B, 0.8 ms); 159 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 588ba1ec9dd6e909 (local, 294 B, 1.0 ms); 160 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept d158da52c8ce0494 (local, 294 B, 0.8 ms); 161 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept ae524ae93a54c675 (local, 294 B, 0.8 ms); 162 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 1836c1dc848a672d (local, 294 B, 0.7 ms); 163 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 19c19ac1cf930c07 (local, 294 B, 0.7 ms); 164 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 64c9ccbe74ec00b0 (local, 294 B, 0.9 ms); 165 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 121067f4726f586e (local, 294 B, 0.8 ms); 166 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 30c704126732c32b (local, 294 B, 0.7 ms); 167 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 80e7409aca78fd96 (local, 294 B, 0.9 ms); 168 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 0e7be2024c63e64e (local, 294 B, 1.0 ms); 169 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept e01e2a3466557e76 (local, 294 B, 1.0 ms); 170 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 84a18e910619ddd5 (local, 294 B, 1.1 ms); 171 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept e1df5b2d139f3e1c (local, 294 B, 1.1 ms); 172 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 8bf363f3cada9729 (local, 294 B, 0.9 ms); 173 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 8af42247c20bf63c (local, 294 B, 1.0 ms); 174 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept d49c82a5a27c91ba (local, 294 B, 0.9 ms); 175 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 1200bf90b67a7775 (local, 294 B, 0.7 ms); 176 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 0378962f30b9be18 (local, 294 B, 0.9 ms); 177 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 3502aeb13d169fe7 (local, 294 B, 0.9 ms); 178 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 73f982e56522aa66 (local, 294 B, 1.0 ms); 179 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 6739bc3780772f9e (local, 294 B, 1.0 ms); 180 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 40eb6c5ae7aa1e0e (local, 294 B, 0.9 ms); 181 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 760d588234c51437 (local, 294 B, 1.0 ms); 182 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept f31a67e825632dc1 (local, 294 B, 1.7 ms); 183 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept bb0a069e599a181f (local, 294 B, 0.8 ms); 184 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 83b6d1ee284b4788 (local, 294 B, 0.9 ms); 185 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 02b317fade6348b2 (local, 294 B, 1.0 ms); 186 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 254eada64f1254b7 (local, 294 B, 0.9 ms); 187 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept bb1ee62cbe1b4cdc (local, 294 B, 0.9 ms); 188 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept f7f2e93bb7a5dc9a (local, 294 B, 1.0 ms); 189 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 075361b6f8881d6a (local, 294 B, 0.8 ms); 190 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 76f7d9205e6bd41a (local, 294 B, 0.8 ms); 191 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 647f645bc946ccda (local, 294 B, 0.8 ms); 192 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 506f553f79b05958 (local, 294 B, 0.6 ms); 193 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 8c92903219919e5a (local, 294 B, 0.9 ms); 194 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 6fae9240648ef9d5 (local, 294 B, 0.8 ms); 195 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept 4c42923fbb8a2632 (local, 294 B, 0.9 ms); 196 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept c61f88a93112dda5 (local, 294 B, 0.9 ms); 197 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept d1e5e74fafb38059 (local, 294 B, 0.9 ms); 198 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept bcc0f35ed9b58057 (local, 294 B, 0.9 ms); 199 in mempool
+[INFO ][Wed, 16 Dec 2026 05:10:42 GMT]: {
+  category: "mempool",
+} accept ffbeadf5e535869c (local, 294 B, 0.9 ms); 200 in mempool
+admitted 199 chained txs after one warm-up (1 worker): per tx p50 0.93 ms, p90 1.35 ms, max 2.70 ms; worst event-loop stall 1.9 ms
+revalidated 200 txs in 26.0 ms (0.13 ms/tx); worst event-loop stall 7.4 ms
+
+real	0m7.342s
+user	0m7.754s
+sys	0m0.382s

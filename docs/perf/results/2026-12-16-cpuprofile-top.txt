@@ -1,0 +1,18 @@
+profile /home/bakon/.hermes/profiles/don-gerolamo-dev/cache/scratch/mempool-sample.cpuprofile: 2.6 s sampled, 2026 samples (weight: next)
+
+== self time, top 8 functions
+ 45.7%   1191 ms  invert node_modules/@harmoniclabs/crypto/dist/ed25519.js:330
+ 13.8%    360 ms  concat :0
+  9.9%    257 ms  bytesOf src/consensus/rules/witnesses.ts:28
+  5.5%    143 ms  anonymous :0
+  3.2%     82 ms  slice :0
+  2.9%     75 ms  arrayIteratorNextHelper :1
+  2.5%     66 ms  BigInt :0
+  2.4%     62 ms  positiveMod node_modules/@harmoniclabs/crypto/dist/utils/positiveMod.js:5
+
+== self time by file, top 5
+ 47.8%   1245 ms  node_modules/@harmoniclabs/crypto/dist/ed25519.js
+ 31.4%    818 ms  (native)
+  9.9%    257 ms  src/consensus/rules/witnesses.ts
+  2.4%     62 ms  node_modules/@harmoniclabs/crypto/dist/utils/positiveMod.js
+  1.6%     41 ms  node_modules/@harmoniclabs/crypto/dist/sha2_512.js

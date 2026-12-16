@@ -1,6 +1,6 @@
 # Musashi live sync smoke test (Roadmap D3)
 
-Date: 2026-12-16 (06:19–06:54 UTC). Repo `night/26-past-horizon` at `af86f1f`.
+Date: 2026-12-16 (06:19–06:54 UTC smoke; 16:07–16:16 UTC re-run). Repo `night/26-past-horizon` at `1abf0c1` (smoke at `af86f1f`).
 Host: `bakon@192.168.1.190`. Preprod/mainnet containers were not touched.
 
 Setup:
@@ -10,6 +10,7 @@ Setup:
 - Distinct ports: API/metrics `3070`, n2n config `3071` (role `data`, inbound listener off); preprod containers stayed on 3011-3014 / 3050-3051.
 - Fresh data dirs under `~/gerolamo/` (`musashi-data`, `musashi-tip-data`, `musashi-inline-data`, `musashi-respun-data`), each with `dbPath`, `blockStoreDir`, `ledgerDir`.
 - Logs are on the host at `~/gerolamo/<run>/run.log`.
+- Re-run (16:05 UTC): `src/` re-synced over ssh into `~/gerolamo/node` at HEAD `1abf0c1` (`src/config/musashi/config.json` sha256 `67ef048e…` matches the repo); fresh dirs `~/gerolamo/musashi-run/{repo,book}`; API `3070`/`3072`, n2n `3071`/`3073`, role `relay`, `syncFromGenesis:true`, `experimentalHardForksEnabled:true`; logs `~/gerolamo/musashi-run/<run>/run.log`.
 
 ## Reachability and result
 
@@ -34,4 +35,43 @@ Setup:
 3. **Unknown-network nonce fallback is preprod.** `defaultOnchainappsBase("musashi",164)` returns `https://blockfrost-preprod.onchainapps.io` (`blockFrostFetchEra.ts:11-14`); from-tip has no local evolver yet, so epoch 53 VRF is checked against a preprod nonce and `correctProof=false`.
 4. **Musashi `extraConfig` genesis injection is not loaded.** Local probe of `buildGenesisLedgerState` with the current book Shelley/Alonzo genesis (Alonzo `extraConfig.costModels` removed to pass the existing check) yields `{startEra:6, utxos:0, pools:0, accounts:0}`; the injected `extraConfig.stakePools.data` (`7fcc0a…`) and `initialFunds.data` are ignored. That is why the first block at slot 41 fails the leader rule after its VRF/KES/opcert checks pass. In the LMDB path, `genesisState.ts:191` also throws on the current Alonzo `extraConfig.costModels` (`alonzoInjectCostModels is not supported`).
 
-D3 status: **blocked, not done** — peer reachable and ChainSync streams headers, but no block applies; first blockers are the stale config/genesis and the unloaded `extraConfig` injection, with the worker flag and nonce fallback as the next blockers.
+## Re-run 2026-12-16 16:07–16:16 UTC (HEAD `1abf0c1`)
+
+Two fresh data dirs on `bakon@192.168.1.190`, role `relay`, `syncFromGenesis:true`, `experimentalHardForksEnabled:true` (camelCase), n2n enabled, workers auto. Both dialled the topology bootstrap peer, connected as hot primary/verifier and streamed headers from the origin; both were SIGTERM stopped cleanly (`Shutdown complete`).
+
+| Run | Config | Peer producer tip | `/metrics` | Result |
+|---|---|---|---|---|
+| `musashi-run/repo` (API 3070, n2n 3071, 16:07:39–16:16:52 UTC ≈ 9 min) | repo `src/config/musashi` genesis + topology (Shelley hash `1944510a…`, systemStart `2026-09-07`, ledger peers after slot 151200) | 1,181,256 (16:07:40) → 1,181,737 (16:15:55); 58 ChainSync boots | `tipSlot:"0"`, `epoch:0`, `era:null`, `sync.blocksApplied:0`, `utxoCount:0`, `genesisUtxos:0`, peers cold 9 / hot 0, `uptimeSec:509` | 451 `Header validation FAILED`; 226 `Header validation failed at slot`; all `correctProof: false` (era=7). Stale-genesis VRF failure. |
+| `musashi-run/book` (API 3072, n2n 3073, 16:10:05–16:16:52 UTC ≈ 7 min) | current Operations Book genesis/topology `~/gerolamo/musashi-book` (Shelley hash `a0aac062…`, systemStart `2026-12-03`, ledger peers after slot 1000) | 1,181,333 (16:10:05) → 1,181,737 (16:15:51); 46 ChainSync boots | `tipSlot:"0"`, `epoch:0`, `era:null`, `sync.blocksApplied:0`, `utxoCount:0`, `genesisUtxos:0`, peers cold 9 / hot 0, `uptimeSec:363` | **0 `Header validation FAILED`** (Dijkstra KES/VRF/opcert crypto passes); 192 `Header leader rule failed` → no block applies. Genesis-injection gap. |
+
+Repo log excerpts (`~/gerolamo/musashi-run/repo/run.log`):
+
+```text
+[INFO ][Wed, 16 Dec 2026 16:07:39 GMT]: Genesis UTxOs: 0 (0 funded address(es), 0 AVVM) — 0 added, 0 present, 0 already spent on chain (tip slot 0)
+[INFO ][Wed, 16 Dec 2026 16:07:39 GMT]: Node role: relay (inbound N2N on 127.0.0.1:3071)
+[INFO ][Wed, 16 Dec 2026 16:07:39 GMT]: ValidationPool: 8 header-validation worker(s)
+[INFO ][Wed, 16 Dec 2026 16:07:40 GMT]: Booting ChainSync from genesis for 34.251.133.12:3001:1797437259 (producer read-pointer stays at origin; producer tip 1181256)
+[INFO ][Wed, 16 Dec 2026 16:07:40 GMT]: Hot peer syncing 34.251.133.12:3001 (primary)
+[INFO ][Wed, 16 Dec 2026 16:07:41 GMT]: Header validation FAILED era=7 slot=43 {
+  issuerHex: "582042228f56789c3963be5b94b7c07c1a470867afd27025838431e8b86d819fcbe0",
+  correctProof: false,
+  verifyLeaderStake: true,
+  verifyOpCertValidity: true,
+  verifyKES: true,
+  passed: false,
+}
+```
+
+Book log excerpts (`~/gerolamo/musashi-run/book/run.log`):
+
+```text
+[INFO ][Wed, 16 Dec 2026 16:10:05 GMT]: Topology /home/bakon/gerolamo/musashi-book/topology.json: 1 local root group(s), 0 public root(s), 1 bootstrap peer(s), ledger peers after slot 1000, peer snapshot /home/bakon/gerolamo/musashi-book/peer-snapshot.json
+[INFO ][Wed, 16 Dec 2026 16:10:05 GMT]: ValidationPool: 8 header-validation worker(s)
+[INFO ][Wed, 16 Dec 2026 16:10:05 GMT]: Booting ChainSync from genesis for 3.131.54.190:3001:1797437405 (producer read-pointer stays at origin; producer tip 1181333)
+[INFO ][Wed, 16 Dec 2026 16:10:05 GMT]: Hot peer syncing 3.131.54.190:3001 (primary)
+[ERROR][Wed, 16 Dec 2026 16:10:07 GMT]: Malicious peer 34.251.133.12:3001:1797437405: Header leader rule failed at slot 41 hash=36e11924661020acc39f0314b8e2e9d8e51a9e921f1395dbfeb2b211a31fa585: issuer 7fcc0a0422c5… is not a registered pool
+```
+
+The book overlay has both `ExperimentalHardForksEnabled` and `experimentalHardForksEnabled`; with workers auto the 12-field Dijkstra header decoded and passed KES/VRF/opcert (`0` validation failures), so the worker flag issue is config-only when the camelCase key is set. The genesis-staking injection stays a code gap: the SQLite seed inserts only Byron UTxOs (`Genesis UTxOs: 0`), `LeaderChecker` reads `pool_params` (empty), and `genesisState.ts` reads only top-level `initialFunds`/`staking`, while Musashi puts funds/pools/credentials under `extraConfig` (the LMDB path also throws on Alonzo `extraConfig.costModels`).
+
+D3 status: **blocked, not done** (re-run confirmed 16:16 UTC at HEAD `1abf0c1`) — peer reachable and ChainSync streams headers, but no block applies; first blockers are the stale config/genesis and the unloaded `extraConfig` injection, with the worker flag and nonce fallback as the next blockers.

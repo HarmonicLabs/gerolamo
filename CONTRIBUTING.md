@@ -139,7 +139,7 @@ ensure we don’t break something unintentionally. We use
 
 - **Roadmap:**\
   Check out our
-  [roadmap](https://github.com/HarmonicLabs/gerolamo?tab=readme-ov-file#roadmap)
+  [roadmap](./ROADMAP.md)
   or GitHub Projects board to see what’s planned. This can give you a sense of
   what’s coming next and where you might contribute.
 

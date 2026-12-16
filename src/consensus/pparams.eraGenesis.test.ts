@@ -47,6 +47,11 @@ describe("era genesis parameter merges", () => {
         expect(diffRawParams({ min_fee_a: "44" }, { min_fee_a: 45 })).toEqual(["min_fee_a: local 44 vs external 45"]);
         expect(conwayGenesisRaw({ committeeMinSize: 7 }, null).committee_min_size).toBe(7);
     });
+    test("Alonzo extraConfig cost models override the top-level models per language", async () => {
+        const raw = alonzoGenesisRaw(await Bun.file("src/config/musashi/alonzo-genesis.json").json());
+        expect(Object.keys((raw.cost_models as any).PlutusV3).length).toBe(350);
+        expect(Object.keys((raw.cost_models as any).PlutusV1).length).toBe(332);
+    });
 });
 
 describe("era genesis merge keeps applied cost models", () => {

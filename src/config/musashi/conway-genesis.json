@@ -1,9 +1,9 @@
 {
   "committee": {
     "members": {
-      "keyHash-0fa32e5f69a89afa3f5e1074660b975dde8e5a89c1b8004d49501e33": 293,
-      "keyHash-518a0c96344656d332625e33aa680b6c25bbce6b5972a30adf1dce8d": 293,
-      "keyHash-8feda2412bec6f79bc5996a5055bcff28d230cb9c85fb9d5e8743a46": 293
+      "keyHash-21c0c48654312224293490b698db19726ffdd26802ae11018ba4a49b": 293,
+      "keyHash-c8ad2efdde0c1e2895c1bfa854a115ecacf853486e63495696e2e7bc": 293,
+      "keyHash-ffd2e7c70062c071eac91469facf1736e522633da4507a6b8f3dded8": 293
     },
     "threshold": {
       "denominator": 3,

@@ -27,7 +27,7 @@ describe("musashi (Dijkstra testnet) config", () => {
         const topology = normalizeTopology(await Bun.file(config.topologyFile).json(), config.topologyFile);
         expect(topology.warnings).toEqual([]);
         expect(topology.topology.bootstrapPeers).toEqual([{ kind: "domain", host: "leios-node.play.dev.cardano.org", port: 3001 }]);
-        expect(topology.topology.useLedgerAfterSlot).toBe(151200);
+        expect(topology.topology.useLedgerAfterSlot).toBe(1000);
     });
 
     test("hard-fork history + epoch geometry from the musashi genesis files", async () => {
@@ -48,7 +48,7 @@ describe("musashi (Dijkstra testnet) config", () => {
 
         const g = epochGeometryOf(h!);
         expect(g).toEqual({
-            systemStartUnix: 1788739200n, // 2026-09-07T00:00:00Z
+            systemStartUnix: 1796256000n, // 2026-12-03T00:00:00Z
             byronSlotsPerEpoch: 1080n, // 10 * k (k = 108), 20 s slots
             shelleyStartEpoch: 0n,
             shelleyStartSlot: 0n,

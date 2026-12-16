@@ -11,7 +11,7 @@ import {
 } from "./peerManager";
 import { calculatePreProdCardanoEpoch, setEpochNetwork } from "../utils/epochFromSlotCalculations";
 import { setupKeyboard } from "../tui";
-import { backfillBlockHeights, countGenesisUtxoRegistry, ensureInitialized, getMaxSlot, seedGenesisUtxosIfMissing } from "../db";
+import { backfillBlockHeights, countGenesisUtxoRegistry, ensureInitialized, getMaxSlot, seedGenesisLedgerState, seedGenesisUtxosIfMissing } from "../db";
 import { configureLedgerStore, sqlLedgerWrites } from "../ledger/nodeLedgerStore";
 import { getByronGenesisConfig } from "../utils/paths";
 import { byronGenesisUtxos, countFundedGenesisEntries } from "../consensus/byron/genesisUtxo";
@@ -301,6 +301,26 @@ export async function start(flags: Record<string, unknown> = {}) {
             }
         } else {
             logger.warn("syncFromGenesis but no byronGenesisFile configured: genesis UTxOs not seeded");
+        }
+        // Shelley-at-0 genesis injections beyond Byron UTxOs (Musashi extraConfig staking / initial funds).
+        const shelley = await getShelleyGenesisConfig(config as any).catch(() => null) as any;
+        if (shelley?.extraConfig) {
+            const { existsSync, readFileSync } = await import("node:fs");
+            const json = (f?: string | null) => { if (!f || !existsSync(f)) return null; try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
+            const { buildGenesisLedgerState } = await import("../ledger/genesisState");
+            const { triggersFrom } = await import("../consensus/hfc/HardForkHistory");
+            const c = config as any;
+            const g = await buildGenesisLedgerState({
+                network, networkMagic: Number(c.networkMagic ?? 0),
+                byron: json(c.byronGenesisFile), shelley, alonzo: json(c.alonzoGenesisFile), conway: json(c.conwayGenesisFile),
+                triggers: triggersFrom(c, network),
+                byronGenesisHash: c.byronGenesisHash ?? null, shelleyGenesisHash: c.shelleyGenesisHash ?? null,
+                shelleyGenesisBytes: readFileSync(c.shelleyGenesisFile),
+                genesisBlockHash: c.genesisBlockHash ?? null,
+            });
+            for (const w of g.warnings) logger.warn(`genesis state: ${w}`);
+            const s = await seedGenesisLedgerState(g);
+            logger.info(`Genesis extraConfig: ${s.utxos} initial fund(s), ${s.pools} pool(s), ${s.accounts} account(s) seeded`);
         }
     }
 

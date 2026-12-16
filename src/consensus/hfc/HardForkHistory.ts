@@ -31,6 +31,7 @@ export const NETWORK_TEST_TRIGGERS: Record<string, Partial<Record<(typeof TEST_T
     preview: { TestShelleyHardForkAtEpoch: 0, TestAllegraHardForkAtEpoch: 0, TestMaryHardForkAtEpoch: 0, TestAlonzoHardForkAtEpoch: 0 },
     preprod: {},
     mainnet: {},
+    musashi: { TestShelleyHardForkAtEpoch: 0, TestAllegraHardForkAtEpoch: 0, TestMaryHardForkAtEpoch: 0, TestAlonzoHardForkAtEpoch: 0, TestBabbageHardForkAtEpoch: 0, TestConwayHardForkAtEpoch: 0 },
 };
 
 /** Known history (start epoch of each era, Byron first) — only a fallback and a cross-check. */

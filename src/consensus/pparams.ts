@@ -19,6 +19,7 @@ import { storeEpochParams } from "./epochParams";
 import type { SqlClient } from "../db";
 import { logger } from "../utils/logger";
 import { costModelsToJson } from "@harmoniclabs/cardano-costmodels-ts";
+import { alonzoGenesisCostModels } from "../ledger/genesisState";
 
 /** ledger-ts partial ProtocolParameters field → Blockfrost-shaped key + value mapping */
 const FIELD_MAP: Record<string, string> = {
@@ -210,7 +211,8 @@ export function alonzoGenesisRaw(g: any): Record<string, unknown> {
     if (g.maxValueSize != null) out.max_val_size = String(g.maxValueSize);
     if (g.collateralPercentage != null) out.collateral_percent = Number(g.collateralPercentage);
     if (g.maxCollateralInputs != null) out.max_collateral_inputs = Number(g.maxCollateralInputs);
-    if (g.costModels) out.cost_models = { ...g.costModels };
+    const cm = alonzoGenesisCostModels(g);
+    if (cm && Object.keys(cm).length) out.cost_models = cm;
     return out;
 }
 

@@ -7,6 +7,7 @@ import { outputAddressString } from "./utils/byronAddressString";
 import { shelleyStartSlot, epochForSlot } from "./utils/epochFromSlotCalculations";
 import { bech32HeaderByte, credTypeOf, headerStakeIsScript, pointerFromAddressBytes, rawAddressBytesOf, rewardAccountTypedHex, shelleyAddressBech32, typedCredBytes, typedCredHex, typedCredHexOf } from "./db/stakeCred";
 import { BoundedMap } from "./utils/boundedMap";
+import type { GenesisLedgerState } from "./ledger/genesisState";
 import { recentOutputs, rememberRecentOutput, spentRowsStats, type KnownUtxoRow } from "./db/recentOutputs";
 import { logger } from "./utils/logger";
 import { Address as LedgerAddress } from "@harmoniclabs/cardano-ledger-ts";
@@ -3159,6 +3160,43 @@ export async function seedGenesisUtxosIfMissing(
         res.inserted += await seedGenesisUtxos(missing);
     }
     return res;
+}
+
+/**
+ * Seed the Shelley-at-0 genesis injections beyond Byron UTxOs (extraConfig initial funds, pools,
+ * delegations) into SQLite. Idempotent: existing rows and already-spent outputs are left alone.
+ */
+export async function seedGenesisLedgerState(g: GenesisLedgerState): Promise<{ utxos: number; pools: number; accounts: number }> {
+    let utxos = 0, pools = 0, accounts = 0;
+    for (const u of g.utxos) {
+        const present = (await sql`SELECT 1 FROM utxo WHERE utxo_ref = ${u.utxo_ref}`.values()) as unknown[][];
+        if (present.length) continue;
+        const spent = (await mbSql()`SELECT 1 FROM mb_tx_in WHERE prev_tx_hash = ${u.tx_hash} AND prev_output_index = 0`.values()) as unknown[][];
+        if (spent.length) continue;
+        await sql`INSERT OR IGNORE INTO utxo (utxo_ref, tx_out, tx_hash, address, lovelace, stake_key)
+            VALUES (${u.utxo_ref}, ${u.tx_out}, ${u.tx_hash}, ${u.address}, ${u.lovelace}, ${u.stake_key ?? null})`;
+        utxos++;
+    }
+    for (const p of g.pools) {
+        const have = (await sql`SELECT 1 FROM pool_params WHERE pool_id = ${p.poolId.toLowerCase()}`.values()) as unknown[][];
+        if (have.length) continue;
+        await sql`INSERT OR IGNORE INTO pool_params (pool_id, vrf_key_hash, registered_slot, retiring_epoch, params_json)
+            VALUES (${p.poolId.toLowerCase()}, ${p.vrf.toLowerCase()}, 0, NULL, ${JSON.stringify(p.params)})`;
+        pools++;
+    }
+    for (const a of g.accounts) {
+        const cred = a.cred.toLowerCase();
+        const type = cred.length === 58 && cred.startsWith("01") ? 1 : 0;
+        const hash = Buffer.from(cred.slice(type ? 2 : 0), "hex");
+        const pool = Buffer.from(a.pool.toLowerCase(), "hex");
+        const reg = (await sql`SELECT 1 FROM stake WHERE stake_credentials = ${hash} AND (cred_type IS NULL OR cred_type = ${type})`.values()) as unknown[][];
+        if (!reg.length) await sql`INSERT OR IGNORE INTO stake (stake_credentials, cred_type, amount) VALUES (${hash}, ${type}, 0)`;
+        const del = (await sql`SELECT 1 FROM delegations WHERE stake_credentials = ${hash} AND (cred_type IS NULL OR cred_type = ${type})`.values()) as unknown[][];
+        if (!del.length) await sql`INSERT INTO delegations (stake_credentials, cred_type, pool_key_hash) VALUES (${hash}, ${type}, ${pool})`;
+        if (a.ptr) await sql`INSERT OR IGNORE INTO stake_pointers (slot, tx_ix, cert_ix, stake_key) VALUES (${a.ptr[0]}, ${a.ptr[1]}, ${a.ptr[2]}, ${cred})`;
+        if (!reg.length || !del.length) accounts++;
+    }
+    return { utxos, pools, accounts };
 }
 
 /** Rows in the genesis registry (spent or not). */

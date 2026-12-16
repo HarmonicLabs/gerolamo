@@ -27,7 +27,7 @@ import { unitsOf } from "./value";
 import { collectShelleyWitnesses } from "./witnesses";
 import { checkBlockTxPhase2, phase2Mode } from "./phase2";
 import { getEpochNetwork } from "../../utils/epochFromSlotCalculations";
-import { BlockRefScriptSize, checkHeaderProtVer, checkValidityInterval, rewardAccountKey, txRefScriptsSize } from "./ledgerChecks";
+import { BlockRefScriptSize, checkHeaderProtVer, checkValidityInterval, invalidMetadatum, rewardAccountKey, txRefScriptsSize } from "./ledgerChecks";
 import { checkDijkstraBlock, dijkstraBlockAuxDataBytes, dijkstraRefScriptParams, isDijkstraEra, rewardMapEntries, subBodiesOf, subTransactionReads, subTransactionsOf } from "./dijkstraRules";
 import { requiredWitnesses } from "./requiredSigners";
 import { blockAuxDataBytes } from "./scriptDataHash";
@@ -504,6 +504,71 @@ export async function evaluateShelleyBlockWithInputs(block: MultiEraBlock, ctx: 
             (w.proves[k]!.kind === "key" ? provenKeys : provenRoots).add(w.proves[k]!.hash);
         }
         for (const p of w.problems) out.failures.push(`tx[${i}]: ${p}`);
+        // Dijkstra sub-transactions are always-run rules (Dingo dijkstra_required_datum_test /
+        // dijkstra_child_metadata_test loop over isValid true and false): check them before the
+        // invalid branch so a declared-invalid top-level transaction still answers for its children.
+        if (isDijkstraEra(block.era)) {
+            // SUBUTXO / SUBUTXOW essentials: inputs in the UTxO before the batch, vkey witnesses
+            // for the sub-transaction's own needs, validity interval, output network
+            subTransactionsOf(body).forEach((st: any, j: number) => {
+                const sb = st?.body ?? st;
+                const sw = perSub[i]?.[j];
+                const proven = new Set<string>();
+                if (sw) for (let k = 0; k < sw.proves.length; k++) {
+                    if (!ok[sw.start + k]) { out.failures.push(`tx[${i}].sub[${j}]: vkey witness ${sw.proves[k]!.hash.slice(0, 12)}… has an invalid signature`); continue; }
+                    if (sw.proves[k]!.kind === "key") proven.add(sw.proves[k]!.hash);
+                }
+                for (const p of sw?.problems ?? []) out.failures.push(`tx[${i}].sub[${j}]: ${p}`);
+                const missingIns = ((sb.inputs ?? []) as any[]).map(utxoRefOf).filter((r): r is string => !!r && !resolved.has(r));
+                if (missingIns.length) out.failures.push(`tx[${i}].sub[${j}]: spends ${missingIns.length} input(s) not in the UTxO set: ${missingIns.slice(0, 2).join(", ")}`);
+                // SUBLEDGER required datum (Dingo dijkstra_required_datum_test): an input locked by a
+                // Plutus script that carries a datum hash needs that datum in the sub-transaction's
+                // own witness set - the top-level datums do not satisfy it.
+                const childDatums = new Set<string>();
+                for (const d of ((st?.witnessSet?.datums ?? []) as any[])) { try { childDatums.add(toHex(hashData(d))); } catch { /* unhashable: the ledger decoder rejects it */ } }
+                for (const r of ((sb.inputs ?? []) as any[]).map(utxoRefOf).filter((x): x is string => !!x)) {
+                    const u = resolved.get(r);
+                    if (!u) continue;
+                    const pc = paymentCredOf(u.address);
+                    if (pc?.kind !== "script") continue;
+                    if (u.inlineDatumCbor) continue;
+                    const dh = u.datumHash?.toLowerCase();
+                    if (dh && !childDatums.has(dh)) out.failures.push(`tx[${i}].sub[${j}]: input ${r} needs datum ${dh.slice(0, 12)}… in the sub-transaction's witness set`);
+                }
+                // SUBLEDGER child metadata binding (Dingo dijkstra_child_metadata_test): the child body's
+                // aux data hash must match the hash of the child's own auxiliary data; the top-level
+                // metadata does not satisfy a child hash, and metadata without a hash is rejected too.
+                const rawChildHash = (sb as any)?.auxDataHash;
+                const childAuxHash = rawChildHash != null ? (typeof rawChildHash === "string" ? rawChildHash : String(rawChildHash.toString?.() ?? "")).toLowerCase() : null;
+                const childAux: any = (st as any)?.auxiliaryData ?? (st as any)?.auxData ?? null;
+                let childAuxBytes: Uint8Array | null = null;
+                let h: string | null = null;
+                if (childAux) {
+                    try {
+                        const bytes: Uint8Array = typeof childAux.toCborBytes === "function" ? childAux.toCborBytes() : Cbor.encode(childAux.toCborObj?.() ?? childAux);
+                        childAuxBytes = bytes;
+                        h = toHex(blake2b_256(bytes));
+                    } catch { h = null; }
+                }
+                if (childAuxHash) {
+                    if (!childAux) out.failures.push(`tx[${i}].sub[${j}]: aux data hash ${childAuxHash.slice(0, 12)}… without child metadata`);
+                    else if (h !== childAuxHash) out.failures.push(`tx[${i}].sub[${j}]: child metadata does not match its aux data hash ${childAuxHash.slice(0, 12)}…`);
+                } else if (childAux) {
+                    out.failures.push(`tx[${i}].sub[${j}]: child metadata without an aux data hash`);
+                }
+                if (childAuxBytes) {
+                    const bad = invalidMetadatum(childAuxBytes);
+                    if (bad) out.failures.push(`tx[${i}].sub[${j}]: InvalidMetadata: ${bad}`);
+                }
+                const subSink = { failures: [] as string[], reports: [] as string[] };
+                checkValidityInterval(subSink, block.era, sb, ctx.slot);
+                const req = requiredWitnesses(sb, resolved);
+                const missingKeys = [...req.keyHashes].filter((k) => !proven.has(k));
+                if (missingKeys.length) subSink.failures.push(`missing vkey witness for ${missingKeys.length} key(s)`);
+                for (const f of subSink.failures) out.failures.push(`tx[${i}].sub[${j}]: ${f}`);
+                for (const f of subSink.reports) out.reports.push(`tx[${i}].sub[${j}]: ${f}`);
+            });
+        }
         if (invalid.has(i)) {
             // Phase-2 failure marked by the block producer: the collateral is consumed
             // (and the collateral return produced) instead of the inputs and outputs.
@@ -553,57 +618,6 @@ export async function evaluateShelleyBlockWithInputs(block: MultiEraBlock, ctx: 
             blockRefScripts.add(body, true, txHashHex, ret ? [ret] : []);
             if (txHashHex) advanceResolved(resolved, txHashHex, [...(body.collateralInputs ?? [])], [], (body.outputs ?? []).length, ret ? [ret] : []);
             continue;
-        }
-        if (isDijkstraEra(block.era)) {
-            // SUBUTXO / SUBUTXOW essentials: inputs in the UTxO before the batch, vkey witnesses
-            // for the sub-transaction's own needs, validity interval, output network
-            subTransactionsOf(body).forEach((st: any, j: number) => {
-                const sb = st?.body ?? st;
-                const sw = perSub[i]?.[j];
-                const proven = new Set<string>();
-                if (sw) for (let k = 0; k < sw.proves.length; k++) {
-                    if (!ok[sw.start + k]) { out.failures.push(`tx[${i}].sub[${j}]: vkey witness ${sw.proves[k]!.hash.slice(0, 12)}… has an invalid signature`); continue; }
-                    if (sw.proves[k]!.kind === "key") proven.add(sw.proves[k]!.hash);
-                }
-                for (const p of sw?.problems ?? []) out.failures.push(`tx[${i}].sub[${j}]: ${p}`);
-                const missingIns = ((sb.inputs ?? []) as any[]).map(utxoRefOf).filter((r): r is string => !!r && !resolved.has(r));
-                if (missingIns.length) out.failures.push(`tx[${i}].sub[${j}]: spends ${missingIns.length} input(s) not in the UTxO set: ${missingIns.slice(0, 2).join(", ")}`);
-                // SUBLEDGER required datum (Dingo dijkstra_required_datum_test): an input locked by a
-                // Plutus script that carries a datum hash needs that datum in the sub-transaction's
-                // own witness set - the top-level datums do not satisfy it.
-                const childDatums = new Set<string>();
-                for (const d of ((st?.witnessSet?.datums ?? []) as any[])) { try { childDatums.add(toHex(hashData(d))); } catch { /* unhashable: the ledger decoder rejects it */ } }
-                for (const r of ((sb.inputs ?? []) as any[]).map(utxoRefOf).filter((x): x is string => !!x)) {
-                    const u = resolved.get(r);
-                    if (!u) continue;
-                    const pc = paymentCredOf(u.address);
-                    if (pc?.kind !== "script") continue;
-                    if (u.inlineDatumCbor) continue;
-                    const dh = u.datumHash?.toLowerCase();
-                    if (dh && !childDatums.has(dh)) out.failures.push(`tx[${i}].sub[${j}]: input ${r} needs datum ${dh.slice(0, 12)}… in the sub-transaction's witness set`);
-                }
-                // SUBLEDGER child metadata binding (Dingo dijkstra_child_metadata_test): the child body's
-                // aux data hash must match the hash of the child's own auxiliary data; the top-level
-                // metadata does not satisfy a child hash, and metadata without a hash is rejected too.
-                const rawChildHash = (sb as any)?.auxDataHash;
-                const childAuxHash = rawChildHash != null ? (typeof rawChildHash === "string" ? rawChildHash : String(rawChildHash.toString?.() ?? "")).toLowerCase() : null;
-                const childAux: any = (st as any)?.auxiliaryData ?? (st as any)?.auxData ?? null;
-                if (childAuxHash) {
-                    let h: string | null = null;
-                    try { h = Buffer.from(blake2b_256(typeof childAux?.toCborBytes === "function" ? childAux.toCborBytes() : Cbor.encode(childAux?.toCborObj?.() ?? childAux))).toString("hex"); } catch { h = null; }
-                    if (!childAux) out.failures.push(`tx[${i}].sub[${j}]: aux data hash ${childAuxHash.slice(0, 12)}… without child metadata`);
-                    else if (h !== childAuxHash) out.failures.push(`tx[${i}].sub[${j}]: child metadata does not match its aux data hash ${childAuxHash.slice(0, 12)}…`);
-                } else if (childAux) {
-                    out.failures.push(`tx[${i}].sub[${j}]: child metadata without an aux data hash`);
-                }
-                const subSink = { failures: [] as string[], reports: [] as string[] };
-                checkValidityInterval(subSink, block.era, sb, ctx.slot);
-                const req = requiredWitnesses(sb, resolved);
-                const missingKeys = [...req.keyHashes].filter((k) => !proven.has(k));
-                if (missingKeys.length) subSink.failures.push(`missing vkey witness for ${missingKeys.length} key(s)`);
-                for (const f of subSink.failures) out.failures.push(`tx[${i}].sub[${j}]: ${f}`);
-                for (const f of subSink.reports) out.reports.push(`tx[${i}].sub[${j}]: ${f}`);
-            });
         }
         const bodyLen = sliceLength(body), witLen = sliceLength(wits[i]);
         const auxDataBytes = aux[i] ? auxBytesOf(i) : null;

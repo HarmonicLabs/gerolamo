@@ -255,6 +255,9 @@ export class BlockProducer {
 
     /** Verify the certificate against the current slot and the chain, then schedule and start ticking. */
     async start(): Promise<void> {
+        if (!this.cfg.dryRun && !this.cfg.stateFile) {
+            throw new Error("Block producer: dryRun is false but no stateFile is configured - the one-block-per-slot guard would not survive a restart");
+        }
         const now = (this.node.now ?? Date.now)();
         const slot = slotAt(now, this.node.network);
         if (this.kes && this.opcert) {
@@ -611,6 +614,16 @@ export class BlockProducer {
         // Credentials are captured once: a swap waits for `forging` to clear, so they cannot change mid-slot.
         const kes = this.kes, opcert = this.opcert;
         if (!kes || !opcert) { this.outcomes.set(slot.toString(), { outcome: "missed", hash: null, note: "no KES key installed" }); return; }
+        // KES expiry is otherwise checked only at startup (audit slice 7): a slot past the certificate's
+        // last evolution must not sign - the header would be invalid and the slot wasted silently.
+        const kesPeriodAtSlot = BigInt(kesPeriodOfSlot(slot, BigInt(this.node.genesis.slotsPerKESPeriod)));
+        const kesEvo = kesPeriodAtSlot - BigInt(opcert.cert.kesPeriod as any);
+        const kesMax = BigInt(this.node.genesis.maxKESEvolutions);
+        if (kesEvo < 0n || kesEvo >= kesMax) {
+            this.outcomes.set(slot.toString(), { outcome: "missed", hash: null, note: `KES ${kesEvo < 0n ? "not yet valid" : "expired"}: evolution ${kesEvo} of ${kesMax} (period ${kesPeriodAtSlot})` });
+            logger.error(`Block producer: refusing to forge slot ${slot}: KES ${kesEvo < 0n ? "not yet valid" : "expired"} (period ${kesPeriodAtSlot}, cert period ${opcert.cert.kesPeriod}, max evolution ${kesMax})`);
+            return;
+        }
         const guard = this.forgeGuardSlot();
         if (guard != null && slot <= guard) {
             this.outcomes.set(slot.toString(), { outcome: "missed", hash: null, note: `slot ${slot} is not after the last signed slot ${guard}` });

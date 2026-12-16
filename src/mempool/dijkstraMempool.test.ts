@@ -39,8 +39,9 @@ const out = (lovelace: bigint) => ({ address: Address.fromString(addrOf(KEY_A)),
 
 class FakeLedger implements MempoolLedgerView {
     utxo = new Map<string, ResolvedUtxo>();
+    era = 8;
     async tip() { return { slot: 1000n, hash: "00".repeat(32) }; }
-    async state(slot: bigint) { return { slot, era: 8, params: { ...params, protocolMajor: 12 }, genesis: null, network: "testnet" as const }; }
+    async state(slot: bigint) { return { slot, era: this.era, params: { ...params, protocolMajor: 12 }, genesis: null, network: "testnet" as const }; }
     async resolve(refs: string[]) { const m = new Map<string, ResolvedUtxo>(); for (const r of refs) { const u = this.utxo.get(r); if (u) m.set(r, u); } return m; }
     async pools() { return new Set<string>(); }
     async rewardBalances() { return undefined; }
@@ -106,6 +107,24 @@ describe("Dijkstra mempool (bug 432)", () => {
         // the fake view's protocolMajor drives the era; patch it to 12 for the Dijkstra form.
         const r = await mp.addTx(bytes);
         expect(r.ok).toBe(true);
+    });
+    test("a Dijkstra transaction is rejected naturally decoded while the ledger is still Conway (era 7)", async () => {
+        const seed = new Uint8Array(32).fill(11);
+        const addrA = addrOf(toHex(keyHash(generateKeyPair(seed).vkey)));
+        const inputOut = new DijkstraTxOut({ address: Address.fromString(addrA), value: Value.lovelaces(10_000_000n) });
+        const body = new DijkstraTxBody({
+            inputs: [new DijkstraUTxO({ utxoRef: { id: TXH, index: 0 }, resolved: inputOut })],
+            outputs: [new DijkstraTxOut({ address: Address.fromString(addrA), value: Value.lovelaces(9_800_000n) })],
+            fee: 200_000n,
+        });
+        const tx = new DijkstraTx({ body, witnesses: new DijkstraTxWitnessSet({ vkeyWitnesses: [] }) });
+        tx.signWith(seed);
+        const ledger = new FakeLedger();
+        ledger.era = 7; // Conway: the Dijkstra mempool form (era 8) is not active yet
+        ledger.utxo.set(`${TXH}:0`, { ref: `${TXH}:0`, address: addrA, value: new Map([["lovelace", 10_000_000n]]), referenceScriptHash: null, hasDatum: false });
+        const r = await new ValidatingMempool({ view: ledger }).addTx(tx.toCborBytes());
+        expect(r.ok).toBe(false);
+        if (!r.ok) expect(r.reasons[0]).toContain("future era");
     });
     test("the Plutus V4 TxInfo lists the top-level Dijkstra fields (bug 435, top level)", () => {
         const seed = new Uint8Array(32).fill(10);

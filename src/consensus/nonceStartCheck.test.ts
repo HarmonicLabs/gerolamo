@@ -13,24 +13,26 @@ const FIRST_SLOT_E = 100_200;
 
 function replay(ev: NonceEvolver, from: number, to: number): Promise<number> {
     let n = 0;
-    for (let s = from; s <= to; s += 20) { ev.processBlock(BigInt(s), bytes32(s & 0xff), null); n++; }
+    for (let s = from; s <= to; s += 20) { ev.processBlock(BigInt(s), bytes32(s & 0xff), bytes32((s + 1) & 0xff)); n++; }
     return Promise.resolve(n);
 }
 
-function expectedState(): { etaV: string; etaC: string } {
+function expectedState(): { etaV: string; etaC: string; eta0: string; labHex: string | null } {
     const ev = new NonceEvolver(genesis);
     ev.bootstrap(4, PREV_NONCE.nonce_hex, { etaVHex: PREV_START.etaVHex, etaCHex: PREV_START.etaCHex, etaHHex: null, atSlot: PREV_START.startSlot });
-    // bootstrap at the row's slot, then the same fold the check performs
+    // bootstrap at the row's slot, then the same fold and TICKN the check performs
     void replay(ev, PREV_START.startSlot! + 1, FIRST_SLOT_E - 1);
     const s = ev.snapshot();
-    return { etaV: s.etaVHex, etaC: s.etaCHex };
+    const t = ev.tickn();
+    const after = ev.snapshot();
+    return { etaV: s.etaVHex, etaC: s.etaCHex, eta0: t.eta0Hex, labHex: after.etaHHex };
 }
 
-function deps(stored: EpochStartRow | null) {
+function deps(stored: EpochStartRow | null, epochNonce: { nonce_hex: string } | null = null) {
     return {
         epoch: 5,
         readStart: async (e: number) => (e === 5 ? stored : e === 4 ? PREV_START : null),
-        readNonce: async (e: number) => (e === 4 ? PREV_NONCE : null),
+        readNonce: async (e: number) => (e === 4 ? PREV_NONCE : e === 5 ? epochNonce : null),
         firstSlotOf: () => FIRST_SLOT_E,
         makeEvolver: () => new NonceEvolver(genesis),
         replay,
@@ -42,7 +44,7 @@ describe("checkEpochStartState", () => {
 
     test("the stored state that the replay reproduces is ok", async () => {
         const want = expectedState();
-        const r = await checkEpochStartState(deps({ etaVHex: want.etaV, etaCHex: want.etaC, startSlot: null, labHex: null }));
+        const r = await checkEpochStartState(deps({ etaVHex: want.etaV, etaCHex: want.etaC, startSlot: null, labHex: want.labHex }, { nonce_hex: want.eta0 }));
         expect(r.status).toBe("ok");
         expect(r.replayed).toEqual(want);
     });
@@ -50,10 +52,25 @@ describe("checkEpochStartState", () => {
     test("a one-bit difference in the stored evolving nonce is a mismatch", async () => {
         const want = expectedState();
         const bad = (want.etaV[0] === "0" ? "1" : "0") + want.etaV.slice(1);
-        const r = await checkEpochStartState(deps({ etaVHex: bad, etaCHex: want.etaC, startSlot: null, labHex: null }));
+        const r = await checkEpochStartState(deps({ etaVHex: bad, etaCHex: want.etaC, startSlot: null, labHex: want.labHex }, { nonce_hex: want.eta0 }));
         expect(r.status).toBe("mismatch");
         expect(r.stored?.etaV).toBe(bad);
         expect(r.replayed?.etaV).toBe(want.etaV);
+    });
+
+    test("a corrupted stored eta0 or start lab nonce is a mismatch", async () => {
+        const want = expectedState();
+        const badEta0 = (want.eta0[0] === "0" ? "1" : "0") + want.eta0.slice(1);
+        const r1 = await checkEpochStartState(deps({ etaVHex: want.etaV, etaCHex: want.etaC, startSlot: null, labHex: want.labHex }, { nonce_hex: badEta0 }));
+        expect(r1.status).toBe("mismatch");
+        expect(r1.stored?.eta0).toBe(badEta0);
+        expect(r1.replayed?.eta0).toBe(want.eta0);
+        const lab = want.labHex!;
+        const badLab = (lab[0] === "0" ? "1" : "0") + lab.slice(1);
+        const r2 = await checkEpochStartState(deps({ etaVHex: want.etaV, etaCHex: want.etaC, startSlot: null, labHex: badLab }, { nonce_hex: want.eta0 }));
+        expect(r2.status).toBe("mismatch");
+        expect(r2.stored?.labHex).toBe(badLab);
+        expect(r2.replayed?.labHex).toBe(want.labHex);
     });
 
     test("no replayable epoch-1 start row is skipped, not a mismatch", async () => {

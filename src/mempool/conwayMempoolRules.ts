@@ -38,7 +38,7 @@ import { parseStoredAddress, requiredWitnesses } from "../consensus/rules/requir
 import type { ResolvedUtxo } from "../consensus/rules/resolvedUtxo";
 import { utxoRefOf } from "../consensus/rules/resolvedUtxo";
 import { costModelArrays, languageViews, scriptLanguageOfCbor, witnessDatumBytes, witnessScriptHashes, witnessSlices, type PlutusLanguage } from "../consensus/rules/scriptDataHash";
-import { evaluateTxRules, tierRefScriptFee, type TxRuleParams } from "../consensus/rules/txRules";
+import { evaluateTxRules, tierRefScriptFee, txEraOrderError, type TxRuleParams } from "../consensus/rules/txRules";
 import { addAll, addUnit, unitsEqual, unitsOf, type UnitMap } from "../consensus/rules/value";
 import { subBodiesOf, subTransactionsOf, rewardMapEntries, dijkstraRefScriptParams } from "../consensus/rules/dijkstraRules";
 import { toFraction } from "../network/n2c/pparamsCbor";
@@ -392,7 +392,11 @@ function metadataValid(aux: Uint8Array): boolean {
 export function evaluateMempoolPhase1(tx: MempoolTx, state: MempoolLedgerState, look: MempoolLookups, wits: WitnessVerdict): MempoolRuleOutcome {
     const reasons: string[] = [];
     const out: MempoolRuleOutcome = { failures: [], reasons, reports: [], runsPlutus: false, unmodelled: [], structuredOnly: 0 };
-    if ((state.era ?? 7) >= 8) return evaluateDijkstraMempoolPhase1(tx, state, look, wits);
+    const ledgerEra = state.era ?? 7;
+    const txEra = tx.era ?? ledgerEra;
+    const eraErr = txEraOrderError(txEra, ledgerEra);
+    if (eraErr) { out.failures = [LedgerF.mempoolFailure(eraErr)]; reasons.push(eraErr); return out; }
+    if (txEra >= 8) return evaluateDijkstraMempoolPhase1(tx, state, look, wits);
     const { resolved } = look;
     const raw = state.params.raw ?? {};
     const p = ruleParams(state.params, state.genesis, 7, state.network);

@@ -58,6 +58,17 @@ export const WITHDRAWAL_ACCOUNTS_STRICT = true;
 export const TREASURY_VALUE_STRICT = false;
 
 /**
+ * Cardano tx-era order (HFC / Dingo `resolveValidationEra`): the ledger accepts a transaction of
+ * the current era or the immediately previous one; a future or older era is an EraMismatch.
+ */
+export function txEraOrderError(txEra: number, ledgerEra: number): string | null {
+    if (txEra === ledgerEra || txEra === ledgerEra - 1) return null;
+    return txEra > ledgerEra
+        ? `transaction era ${txEra} is a future era, not yet active (ledger era ${ledgerEra})`
+        : `transaction era ${txEra} is older than the previous era of ledger era ${ledgerEra}`;
+}
+
+/**
  * Conway `tierRefScriptFee`: the first 25 600 bytes cost `base` per byte, each
  * further 25 600-byte range costs 1.2× the previous one; the total is floored.
  * `basePerByte` is read back as the exact rational it stands for (see `rationalOf`).

@@ -34,7 +34,7 @@ import { collectNodeMetrics } from "./nodePrometheus";
 import { resolveUtxorpcConfig, startUtxorpcServer, type UtxorpcHandle } from "../api/utxorpc/server";
 import { nodeProvider } from "../api/utxorpc/provider";
 import { getBlockProducer } from "../pool/startBlockProducer";
-import { resolveNodeRole } from "./nodeRole";
+import { initiatorOnly, peerSharingAdvertised, resolveNodeRole } from "./nodeRole";
 import { ignoredValidationKeys, resolveValidationPolicy } from "../consensus/validationPolicy";
 import { getBuildInfo } from "../utils/buildInfo";
 import { SETTINGS, ignoredEnvironment, indexProfileDefaults, initSettings, resolveSettings, setPath, settings } from "../config/settings";
@@ -324,6 +324,7 @@ export async function start(flags: Record<string, unknown> = {}) {
             sharePeers: (amount) => listShareablePeers(amount),
             mempool: GlobalSharedMempool.getInstance(),
             maxRangeBlocks: config.n2n.maxRangeBlocks,
+            peerSharing: peerSharingAdvertised(config),
         });
     }
     // Validating mempool before any transaction can arrive (N2C, N2N, HTTP); `mempool.validate:
@@ -382,6 +383,8 @@ export async function start(flags: Record<string, unknown> = {}) {
             sharePeers: (amount) => listShareablePeers(amount),
             // Pull connecting peers' transactions into the shared mempool (fills the blocks we forge).
             mempool: GlobalSharedMempool.getInstance(),
+            initiatorOnlyDiffusionMode: initiatorOnly(config),
+            peerSharing: peerSharingAdvertised(config),
         });
         logger.info(
             `Inbound N2N ready: ${n2nHandle.host}:${n2nHandle.port}`,

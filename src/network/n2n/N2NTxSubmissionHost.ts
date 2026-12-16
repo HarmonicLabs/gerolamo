@@ -35,8 +35,9 @@ export interface TxSubmissionResponderOptions {
     /**
      * Ledger admission (the validating mempool, which also stores the transaction). Undefined:
      * the process's validating mempool when one runs; null: append to `mempool` unvalidated.
+     * `era` is the transaction's wire HFC era index (the HFC decode/era-order gate uses it).
      */
-    admit?: ((bytes: Uint8Array, source: string) => Promise<{ ok: boolean; reason?: string }>) | null;
+    admit?: ((bytes: Uint8Array, source: string, era?: number | null) => Promise<{ ok: boolean; reason?: string }>) | null;
     peer?: string;
 }
 
@@ -77,7 +78,7 @@ export class TxSubmissionResponder {
                 }
             } else if (m.kind === "replyTxs") {
                 this.stats.fetched += m.txs.length;
-                for (const bytes of m.txs) await this.accept(bytes);
+                for (const tx of m.txs) await this.accept(tx.bytes, tx.era);
                 this.fetching = [];
                 out.push(this.nextIdRequest());
             } else if (m.kind === "done") {
@@ -100,7 +101,7 @@ export class TxSubmissionResponder {
         return set;
     }
 
-    private async accept(bytes: Uint8Array): Promise<void> {
+    private async accept(bytes: Uint8Array, wireEra: number | null): Promise<void> {
         if (bytes.length > this.maxTxBytes) { this.stats.rejected++; return; }
         const v = await (this.opts.validate ?? defaultValidate)(bytes);
         if (!v.ok) { this.stats.rejected++; log.debug(`tx-submission ${this.opts.peer ?? ""}: rejected transaction: ${v.reason}`); return; }
@@ -112,7 +113,7 @@ export class TxSubmissionResponder {
         const admit = this.opts.admit === undefined ? defaultAdmit() : this.opts.admit;
         if (admit) {
             try {
-                const r = await admit(bytes, this.opts.peer ?? "n2n");
+                const r = await admit(bytes, this.opts.peer ?? "n2n", wireEra);
                 if (r.ok) this.stats.accepted++;
                 else { this.stats.rejected++; log.debug(`tx-submission ${this.opts.peer ?? ""}: ledger rejected ${toHex(v.hash).slice(0, 12)}…: ${r.reason}`); }
             } catch (err) {
@@ -131,13 +132,13 @@ export class TxSubmissionResponder {
     }
 }
 
-function defaultAdmit(): ((bytes: Uint8Array, source: string) => Promise<{ ok: boolean; reason?: string }>) | null {
+function defaultAdmit(): ((bytes: Uint8Array, source: string, era?: number | null) => Promise<{ ok: boolean; reason?: string }>) | null {
     const mp = getMempool();
     // Fail closed (audit slice 5): without the validating mempool every inbound tx is refused; the
     // unvalidated SharedMempool append path is never used for peer traffic.
     if (!mp) return async () => ({ ok: false, reason: "validating mempool unavailable" });
-    return async (bytes, source) => {
-        const r = await mp.addTx(bytes, `n2n ${source}`);
+    return async (bytes, source, era) => {
+        const r = await mp.addTx(bytes, `n2n ${source}`, era);
         return r.ok ? { ok: true } : { ok: false, reason: r.reasons.slice(0, 3).join("; ") };
     };
 }

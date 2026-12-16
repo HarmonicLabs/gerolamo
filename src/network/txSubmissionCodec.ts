@@ -91,10 +91,11 @@ export function hfcEraIndexNow(): HfcEraIndex {
 // ───────────── the server (responder) side: what an inbound peer sends us, what we ask it ─────────────
 
 export interface TxIdAnnouncement { hash: Uint8Array; size: number }
+export interface TxSubmissionTx { era: number | null; bytes: Uint8Array }
 export type TxSubmissionClientMessage =
     | { kind: "init" }
     | { kind: "replyTxIds"; ids: TxIdAnnouncement[] }
-    | { kind: "replyTxs"; txs: Uint8Array[] }
+    | { kind: "replyTxs"; txs: TxSubmissionTx[] }
     | { kind: "done" }
     | { kind: "other"; tag: number };
 
@@ -120,11 +121,12 @@ export function parseTxSubmissionClientMessages(chunk: Uint8Array): TxSubmission
                 }
                 out.push({ kind: "replyTxIds", ids });
             } else if (tag === 3 && m.array[1] instanceof CborArray) {
-                const txs: Uint8Array[] = [];
+                const txs: TxSubmissionTx[] = [];
                 for (const e of m.array[1].array) {
+                    const era = e instanceof CborArray && e.array[0] instanceof CborUInt ? Number(e.array[0].num) : null;
                     const body = e instanceof CborArray ? e.array[1] : e; // [eraIndex, #6.24(bytes)]
                     const inner = body instanceof CborTag ? body.data : body;
-                    if (inner instanceof CborBytes) txs.push(inner.bytes);
+                    if (inner instanceof CborBytes) txs.push({ era, bytes: inner.bytes });
                 }
                 out.push({ kind: "replyTxs", txs });
             } else out.push({ kind: "other", tag });

@@ -21,8 +21,9 @@ class FakeLedger implements MempoolLedgerView {
     utxo = new Map<string, ResolvedUtxo>();
     tipSlot = 1000n;
     tipHash = "00".repeat(32);
+    era = 7;
     async tip() { return { slot: this.tipSlot, hash: this.tipHash }; }
-    async state(slot: bigint) { return { slot, params, genesis: null, network: "testnet" as const }; }
+    async state(slot: bigint) { return { slot, era: this.era, params, genesis: null, network: "testnet" as const }; }
     async resolve(refs: string[]) { const m = new Map<string, ResolvedUtxo>(); for (const r of refs) { const u = this.utxo.get(r); if (u) m.set(r, u); } return m; }
     async pools() { return new Set<string>(); }
     async rewardBalances() { return undefined; }
@@ -144,6 +145,21 @@ describe("ValidatingMempool", () => {
         expect(m.bytes).toEqual({ size: t1.length - 1 + 4, capacity: 2 * (90112 - 1024) });
         const snap = await mp.snapshot();
         expect(snap.slot).toBe(1001n);
+    });
+
+    test("a transaction from a future era is rejected at admission (current or previous era only)", async () => {
+        const { mp, ledger, genesisId } = setup();
+        const t1 = tx([{ id: genesisId, ix: 0 }], [100_000_000n - FEE]);
+        ledger.era = 6; // Babbage: the Conway transaction (era 7) is not yet active
+        const futureState = await mp.addTx(t1);
+        expect(futureState.ok).toBe(false);
+        if (!futureState.ok) expect(futureState.reasons[0]).toContain("future era");
+        expect(mp.size).toBe(0);
+        ledger.era = 7; // Conway: wire HFC era 7 is Dijkstra (ledger era 8), also future
+        const futureWire = await mp.addTx(t1, "n2c", 7);
+        expect(futureWire.ok).toBe(false);
+        if (!futureWire.ok) expect(futureWire.reasons[0]).toContain("future era");
+        expect(mp.size).toBe(0);
     });
 
     test("admission never blocks on a busy lock: concurrent submissions serialise", async () => {

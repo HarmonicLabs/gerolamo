@@ -76,6 +76,27 @@ const admitTo = (mp: FakeMempool) => async (bytes: Uint8Array) => {
         expect(await r.receive(encodeReplyTxIds(6, []))).toHaveLength(0);
     });
 
+    test("the reply's wire era index is handed to ledger admission", async () => {
+        const mempool = new FakeMempool();
+        const eras: Array<number | null | undefined> = [];
+        const a = sampleTx(7);
+        const r = new TxSubmissionResponder({
+            mempool, era: () => 7, window: 3,
+            admit: async (bytes, _source, era) => {
+                eras.push(era);
+                const v = await defaultValidate(bytes);
+                if (!v.ok) return { ok: false, reason: v.reason };
+                await mempool.append(v.hash, bytes);
+                return { ok: true };
+            },
+        });
+        await r.receive(encodeInit());
+        await r.receive(encodeReplyTxIds(7, [{ hash: a.hash, size: a.bytes.length }]));
+        await r.receive(encodeReplyTxs(7, [a.bytes]));
+        expect(eras).toEqual([7]);
+        expect(r.stats.accepted).toBe(1);
+    });
+
     test("with ledger admission the validating mempool decides; a ledger rejection is dropped without a reply", async () => {
         const mempool = new FakeMempool();
         const seen: string[] = [];

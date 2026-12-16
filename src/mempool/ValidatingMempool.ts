@@ -34,6 +34,7 @@ import { checkBlockGovernance, govRulesMode } from "../consensus/governance/govV
 import { bodyHasGovernance } from "../consensus/governance/govTxDecode";
 import type { GovLedgerView } from "../consensus/governance/govRules";
 import { evaluateMempoolPhase1, MAX_REF_SCRIPT_SIZE_PER_BLOCK, totalExUnits, txRefScriptBytes, type MempoolLedgerState, type MempoolLookups, type WitnessVerdict } from "./conwayMempoolRules";
+import { txEraOrderError } from "../consensus/rules/txRules";
 import { parseMempoolTx, type MempoolTx } from "./mempoolTx";
 import type { MempoolPlutusJob, MempoolPlutusResult } from "./plutusJob";
 import { runMempoolPlutusJob } from "./plutusJob";
@@ -204,9 +205,9 @@ export class ValidatingMempool {
 
     // ───────────────────────── admission ─────────────────────────
 
-    /** Validate and admit one transaction (bytes as submitted). */
-    addTx(bytes: Uint8Array, source = "local"): Promise<AddTxResult> {
-        return this.lock.run(() => this.addLocked(bytes, source));
+    /** Validate and admit one transaction (bytes as submitted); `wireEra` is the HFC era index carried on N2C/N2N (6 Conway, 7 Dijkstra). */
+    addTx(bytes: Uint8Array, source = "local", wireEra?: number | null): Promise<AddTxResult> {
+        return this.lock.run(() => this.addLocked(bytes, source, wireEra));
     }
 
     private reject(txId: string | null, failures: CborObj[], reasons: string[], t0: number, source: string): AddTxResult {
@@ -218,7 +219,7 @@ export class ValidatingMempool {
         return { ok: false, txId, failures, reasons, ms };
     }
 
-    private async addLocked(bytes: Uint8Array, source: string): Promise<AddTxResult> {
+    private async addLocked(bytes: Uint8Array, source: string, wireEra?: number | null): Promise<AddTxResult> {
         // Let the event loop run between admissions: a burst of submissions must not queue up as
         // one long run of microtasks in front of the sync loop's I/O.
         await yieldNow();
@@ -229,8 +230,20 @@ export class ValidatingMempool {
         const slot = tip.slot + 1n;
         const state = await this.opts.view.state(slot);
         if (!state) return this.reject(null, [LedgerF.mempoolFailure("protocol parameters for the current epoch are not available")], ["no parameters"], t0, source);
+        const ledgerEra = state.era ?? 7;
+        const wireLedgerEra = wireEra != null ? Number(wireEra) + 1 : null;
+        if (wireLedgerEra != null) {
+            const eraErr = txEraOrderError(wireLedgerEra, ledgerEra);
+            if (eraErr) return this.reject(null, [LedgerF.mempoolFailure(eraErr)], [eraErr], t0, source);
+        }
         let tx: MempoolTx;
-        try { tx = parseMempoolTx(bytes, state.era); }
+        try {
+            try { tx = parseMempoolTx(bytes, wireLedgerEra ?? state.era); }
+            catch (stateErr) {
+                if (wireLedgerEra != null) throw stateErr;
+                tx = parseMempoolTx(bytes); // natural decode may identify a future/previous era instead of an undecodable tx
+            }
+        }
         catch (err) { return this.reject(null, [LedgerF.mempoolFailure(`transaction does not decode: ${err instanceof Error ? err.message : String(err)}`)], ["undecodable"], t0, source); }
         this.lastState = state;
         const overlay = this.overlay();

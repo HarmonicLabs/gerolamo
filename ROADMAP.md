@@ -26,7 +26,7 @@ Goal: an evidence-backed audit of every subsystem, all critical/high items close
 | A4 | Close the audit highs: ledger (PPUP rules, BBODY size, maxBlockHeaderSize, MIR) | ledger conformance vectors still 2574/2574 + new tests | next |
 | A5 | Close the audit highs: Dijkstra (sub-tx governance, margin floor CIP-23, pledge leverage, collateral-return pointer, V3/V4 overlap, deposit ordering, balance intervals) | Dingo parity tests ported and green | next |
 | A6 | Close the audit highs: mempool (drop `mempoolTxs` fallback, DRep withdrawal rule, sub-tx ExUnits in measures, phase-2 cache), N2N (timeouts, size limits, TxSubmission era counter), storage mediums | tests + AUDIT.md updated | next |
-| A7 | Port Dingo parity tests (invalid-tx scoping, sub-tx datum/metadata, sub-tx phase-2, required datum) | tests exist in `src/consensus/...` mirroring Dingo names | next |
+| A7 | Port Dingo parity tests (invalid-tx scoping, sub-tx datum/metadata, sub-tx phase-2, required datum) | tests exist in `src/consensus/...` mirroring Dingo names || done (`f80dda9`, 23 parity tests + sub-tx InvalidMetadata fix) |
 | A8 | Re-audit (second pass): re-run the 8 slice audit + property/fuzz tests (CBOR roundtrips, boundary slots, adversarial txs) + strict tsc + dependency review | second AUDIT.md addendum, 0 open critical/high | after A3-A7 |
 
 ## Phase B - Profiling CPU and RAM
@@ -36,9 +36,9 @@ Goal: measured, repeatable profiles of the CPU and memory hot paths; regressions
 | # | Item | Done when | Status |
 |---|---|---|---|
 | B1 | Baseline captured (`docs/PERF_MAINNET.md`): at tip CPU 14.2% of a core vs cardano-node 0.9%, RSS 10.05 GB vs 9.36 GB, disk 237 GB vs 230 GB; sync profile (deliver 21.6s, flush 9.3s, ranges 5.9s, nonce 3.0s per 13.8k blocks) | numbers in PERF_MAINNET.md, dated, same host class | done (2026-12-09) |
-| B2 | Tooling usable: `scripts/benchmark-sync.ts`, `scripts/cpuprofile-top.ts`, `mempool-bench.ts`, `plutus-bench.ts`, `sync-race.mjs`; `bun --cpu-prof` on the node | runbook in docs + one measured run of each | next |
-| B3 | CPU profile of the at-tip path (idle/steady) and of sync (`blk.apply`, `blk.validate`, `blk.rules.deliver`, `blk.ldgflush`, `rng.*`, `evolver`) | top-20 self/inclusive table saved under docs/perf/ | next |
-| B4 | RAM profile: RSS breakdown (chunk cache, LMDB, ledger maps, mempool, Mithril import), heap snapshot at tip and during sync | table + peak RSS; target <= cardano-node RSS at same chain point | next |
+| B2 | Tooling usable: `scripts/benchmark-sync.ts`, `scripts/cpuprofile-top.ts`, `mempool-bench.ts`, `plutus-bench.ts`, `sync-race.mjs`; `bun --cpu-prof` on the node | runbook in docs + one measured run of each || done (`ca71387` runbook) |
+| B3 | CPU profile of the at-tip path (idle/steady) and of sync (`blk.apply`, `blk.validate`, `blk.rules.deliver`, `blk.ldgflush`, `rng.*`, `evolver`) | top-20 self/inclusive table saved under docs/perf/ || done (`ca71387` profiles under docs/perf/) |
+| B4 | RAM profile: RSS breakdown (chunk cache, LMDB, ledger maps, mempool, Mithril import), heap snapshot at tip and during sync | table + peak RSS; target <= cardano-node RSS at same chain point || done (`ca71387` at-tip RSS 4.9 GB, heap 2.1-2.8 GB) |
 | B5 | Targets set and met: at-tip CPU < 2x cardano-node, RSS <= 10 GB at mainnet tip, sync rate stable, startup (AOT) <= JIT | measured before/after per change | pending |
 | B6 | Regression guard: `bun run bench` (benchmark-sync + mempool-bench) recorded in CI/evidence | baseline stored, delta reported | pending |
 
@@ -65,7 +65,7 @@ optionally produces blocks there, exercising the Dijkstra rules on a live chain.
 | # | Item | Done when | Status |
 |---|---|---|---|
 | D1 | Musashi fixtures + genesis in the repo (`src/consensus/__fixtures__/dijkstra/musashi*` from Dingo 14f789e: shelley + dijkstra genesis, header/block hex) | fixtures committed, dijkstra tests green | done (decode tests) |
-| D2 | `src/config/musashi/`: network magic 164, genesis files, era starts, `dijkstra-genesis.json`, topology | config loads, epoch geometry + hard-fork history from genesis | next |
+| D2 | `src/config/musashi/`: network magic 164, genesis files, era starts, `dijkstra-genesis.json`, topology | config loads, epoch geometry + hard-fork history from genesis || done (`c0a5068` src/config/musashi/, magic 164) |
 | D3 | Sync: instance follows Musashi from genesis; Dijkstra headers (12-field), bodies, legacy blocks, sub-tx decode+apply validate | tip tracks the network, 0 header failures | next |
 | D4 | Run: relay + (optional) producer on `.190`-style host alongside preprod/devnet (distinct port + keys) | `/metrics` tip + peers; producer schedules without forging errors | next |
 | D5 | Dijkstra live exercise: blocks with sub-transactions, guards, required datums, account balance intervals; parity with Dingo on the same blocks | conformance suite + sub-tx tests green against Musashi blocks | next |

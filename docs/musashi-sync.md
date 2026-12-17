@@ -100,3 +100,16 @@ Host `bakon@192.168.1.182`; fresh dir `~/gerolamo/musashi-run3` (API `3076`, n2n
 - Supplementary `--chain-selection praos` run (`musashi-run4`, API `3078`, n2n `3079`, 23:15:26-23:25:36 UTC, fresh dir) also stopped around slot `194020` (`9,702` blocks applied, epoch 8, era Conway, 0 header failures; `chainSelection.mode:"praos"`, `switches:0`, `extendsPromoted:0`, `decisions:934`) with the same primary header at slot `194424` (parent `70632ec964ae…` != our tip `83945f0bbe93…`); it did not get past the fork.
 
 D3 status: **slot-41 blocker fixed, still not at network tip** (measured 22:58 UTC at HEAD `06148e8` + patch) — sync applies blocks from genesis through epoch 8 (tip slot 194,176, 9,711 blocks applied, era Conway, 0 header validation/leader failures), then stalls on the separate primary-chain fork mismatch at slot 194,424.
+
+## Re-run 2026-12-17 20:30:25-20:33:58 UTC (HEAD `bf29d60`, Dijkstra header-hash fix)
+
+Host `bakon@192.168.1.190` (back at .190); fresh dir `~/gerolamo/musashi-run5` (API `3080`, n2n `3081`, role `relay`, `syncFromGenesis:true`, both `ExperimentalHardForksEnabled` and `experimentalHardForksEnabled`). Repo `src/`, `patches/`, `package.json`, `bun.lock`, `vendor/`, `tsconfig.json` synced into `~/gerolamo/node`; md5 of `src/consensus/blockHeaderParser.ts` (`dfb0dc1d...`) and `src/storage/volatileStore.ts` (`2229a8f4...`) match the repo at HEAD. Log: `~/gerolamo/musashi-run5/run.log`.
+
+- Genesis load: `Genesis extraConfig: 2 initial fund(s), 1 pool(s), 1 account(s) seeded`; `Full validation` strict.
+- Header validation/leader failures: `Header validation FAILED = 0`, `Header validation failed = 0`, `Header leader rule failed = 0`, `does not chain = 0`; no repeated slot-194,424 header restart.
+- The chain advanced past the old stall point: measured at uptime 394 s, `/metrics`: `tipSlot:"194240"`, `sync.blocksApplied:9733`, `epoch:8`, `era:7` (Conway), `utxoCount:11032`, `sync.bodyValidation:"strict"`, 4-6 hot peers; peer tips 1,283,783 at 20:36 UTC. Previous run stopped at tip 194,176 / 9,711 blocks.
+- At 20:33:58 UTC the node reached the protocol-12 adoption at epoch 9 (`Dijkstra begins at epoch 9 (ledger (protocol 12 adopted at epoch 9))`, `Epoch 9 begins: stake snapshot taken (47 pools, 73418938863381 lovelace active)`) and then halted on the first Dijkstra block body:
+  `SYNC HALTED: Block body validation failed at slot 194519 hash=b34543abbf698375871b97b6cb78e79f7b99ca5cb0ce5faaaf745c23f09e513c (strict; undecodable by our ledger library: Invalid CBOR format for "DijkstraCertPoolRegistration: invalid bls_key")`. Offending block saved at `~/gerolamo/node/logs/failed-block-194519.hex` (6,880 bytes). Headers and chain linkage up to that block were accepted; the failure is ledger body decoding, not header identity.
+- Relay SIGTERM stopped at 20:39:59 UTC (`Shutdown complete`), ports 3080/3081 free.
+
+D3 status: **slot-194,424 fork stall resolved, still not at network tip** (measured 2026-12-17 20:30-20:34 UTC at HEAD `bf29d60`) — the Dijkstra header-hash fix lets the chain pass the old fork (tip 194,240 / 9,733 blocks, 0 header failures, no parent-mismatch restarts) and reach the Conway->Dijkstra boundary at epoch 9, where it now halts on an unrelated decoder gap: the ledger library cannot decode `DijkstraCertPoolRegistration` (`invalid bls_key`) in block 194,519.

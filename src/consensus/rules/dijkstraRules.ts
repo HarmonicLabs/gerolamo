@@ -227,50 +227,57 @@ export function checkDijkstraTx(sink: RuleSink, t: DijkstraTxCheckInput): void {
         if ((e.data != null) !== wantsDatum) sink.failures.push(`MalformedGuardDatums: guard ${hex(e.credential.hash).slice(0, 12)}… ${wantsDatum ? "needs" : "must not carry"} a datum`);
     }
 
-    // ENTITIES: direct deposits (top level; the sub-transactions' ones are SUBENTITIES)
-    const registeredAfterCerts = (key: string, certs: any[]): boolean | null => {
-        let reg = t.stakeRegistered ? t.stakeRegistered(key) : null;
+    // ENTITIES: direct deposits, account balance intervals and registrations thread across the
+    // levels in application order (the sub-transactions in encoded order, then the top-level body).
+    const before = t.rewardBalances;
+    const balances = before ? new Map(before) : undefined;
+    const reg = new Map<string, boolean>();
+    const isRegistered = (key: string): boolean | null => reg.has(key) ? reg.get(key)! : t.stakeRegistered ? t.stakeRegistered(key) : null;
+    const applyRegistration = (certs: any[]) => {
         for (const c of certs) {
             const ty = Number(c?.certType);
             const k = c?.stakeCredential ? (Number(c.stakeCredential.type) === 1 ? `01${hex(c.stakeCredential.hash)}` : hex(c.stakeCredential.hash)) : null;
-            if (k !== key) continue;
-            if (ty === 7 || ty === 11 || ty === 12 || ty === 13) reg = true;
-            else if (ty === 8) reg = false;
+            if (!k) continue;
+            if (ty === 7 || ty === 11 || ty === 12 || ty === 13) reg.set(k, true);
+            else if (ty === 8) reg.set(k, false);
         }
-        return reg;
     };
-    for (const b of [body, ...subs]) {
-        for (const e of rewardMapEntries(b?.directDeposits)) {
-            if (e.network && e.network !== t.network) sink.failures.push(`DirectDepositAddressesWithWrongNetwork: ${e.key.slice(0, 12)}… on ${e.network}, node is on ${t.network}`);
-            const reg = registeredAfterCerts(e.key, (b.certs ?? []) as any[]);
-            if (reg === null) sink.reports.push(`direct deposit to ${e.key.slice(0, 12)}…: registration unknown`);
-            else if (!reg) sink.failures.push(`DirectDepositAccountsMissing: ${e.key.slice(0, 12)}… is not registered`);
-        }
-    }
-
-    // ENTITIES: balances before the batch, after the sub-transactions (withdrawals, direct deposits)
-    const before = t.rewardBalances;
-    const afterSubs = before ? new Map(before) : undefined;
-    if (afterSubs) for (const sb of subs) {
-        for (const e of rewardMapEntries(sb.withdrawals)) afterSubs.set(e.key, (afterSubs.get(e.key) ?? 0n) - e.amount);
-        for (const e of rewardMapEntries(sb.directDeposits)) afterSubs.set(e.key, (afterSubs.get(e.key) ?? 0n) + e.amount);
-    }
     const checkIntervals = (list: any[] | undefined, balances: Map<string, bigint> | undefined, rule: string) => {
         for (const e of list ?? []) {
             const bytes: Uint8Array | undefined = e?.rewardAccount;
             if (!(bytes instanceof Uint8Array)) continue;
             const key = rewardBytesKey(bytes);
             if (rewardBytesNetwork(bytes) !== t.network) { sink.failures.push(`WrongNetworkIn${rule}: ${key.slice(0, 12)}…`); continue; }
-            const reg = t.stakeRegistered ? t.stakeRegistered(key) : null;
-            if (reg === false) { sink.failures.push(`MissingAccountsIn${rule}: ${key.slice(0, 12)}…`); continue; }
+            const r = isRegistered(key);
+            if (r === false) { sink.failures.push(`MissingAccountsIn${rule}: ${key.slice(0, 12)}…`); continue; }
             const bal = balances?.get(key);
             if (bal == null) { sink.reports.push(`${rule}: balance of ${key.slice(0, 12)}… unknown`); continue; }
             if (!e.interval.contains(bal)) soft(`BalancesOutside${rule}: ${key.slice(0, 12)}… has ${bal}, interval ${JSON.stringify(e.interval.toJson(), (_k, v) => (typeof v === "bigint" ? v.toString() : v))}`);
         }
     };
-    checkIntervals(body?.accountBalanceIntervals, afterSubs, "AccountBalanceIntervals");
-    checkIntervals(body?.startingAccountBalanceIntervals, before, "StartingAccountBalanceIntervals");
-    for (const sb of subs) checkIntervals(sb.accountBalanceIntervals, before, "AccountBalanceIntervals (sub-transaction)");
+    let afterSubs: Map<string, bigint> | undefined;
+    const levels = [...subs, body];
+    for (let i = 0; i < levels.length; i++) {
+        const b = levels[i];
+        const isTop = i === subs.length;
+        const rule = isTop ? "AccountBalanceIntervals" : "AccountBalanceIntervals (sub-transaction)";
+        checkIntervals(b?.accountBalanceIntervals, balances, rule);
+        if (isTop) {
+            checkIntervals(b?.startingAccountBalanceIntervals, before, "StartingAccountBalanceIntervals");
+            afterSubs = balances ? new Map(balances) : undefined;
+        }
+        applyRegistration((b?.certs ?? []) as any[]);
+        for (const e of rewardMapEntries(b?.directDeposits)) {
+            if (e.network && e.network !== t.network) sink.failures.push(`DirectDepositAddressesWithWrongNetwork: ${e.key.slice(0, 12)}… on ${e.network}, node is on ${t.network}`);
+            const r = isRegistered(e.key);
+            if (r === null) sink.reports.push(`direct deposit to ${e.key.slice(0, 12)}…: registration unknown`);
+            else if (!r) sink.failures.push(`DirectDepositAccountsMissing: ${e.key.slice(0, 12)}… is not registered`);
+        }
+        if (balances) {
+            for (const e of rewardMapEntries(b?.withdrawals)) balances.set(e.key, (balances.get(e.key) ?? 0n) - e.amount);
+            for (const e of rewardMapEntries(b?.directDeposits)) balances.set(e.key, (balances.get(e.key) ?? 0n) + e.amount);
+        }
+    }
 
     // ENTITIES withdrawals: partial withdrawals unless in legacy mode
     if (before) {

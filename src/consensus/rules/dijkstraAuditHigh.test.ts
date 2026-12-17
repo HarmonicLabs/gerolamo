@@ -5,6 +5,7 @@ import { DataConstr, hashData } from "@harmoniclabs/plutus-data";
 import { fromHex, toHex } from "@harmoniclabs/uint8array-utils";
 import { evaluateTxRules, type TxRuleInput } from "./txRules";
 import { ruleParams } from "./blockRulesPure";
+import { checkDijkstraTx } from "./dijkstraRules";
 import type { ResolvedUtxo } from "./resolvedUtxo";
 
 /** Dingo parity (A5): Dijkstra highs - CIP-23 margin floor, Ptr collateral return, Plutus V4 ref overlap. */
@@ -116,5 +117,85 @@ describe("Dijkstra Plutus V4 spend/reference overlap", () => {
     test("Plutus V3 script does not trigger the V4 overlap rule", () => {
         const r = run("plutusV3Scripts", true);
         expect(r.failures.some((f) => f.startsWith("ScriptContextConstructionError"))).toBe(false);
+    });
+});
+
+describe("Dijkstra deposit registration ordering across the batch", () => {
+    const KEY_C = "cc".repeat(28);
+    const regCert = { certType: 7, stakeCredential: { type: 0, hash: KEY_C } };
+    const rewardMap = (amount: bigint) => ({ map: [{ rewardAccount: { type: "stakeKey", network: "mainnet", credentials: { toString: () => KEY_C } }, amount }] });
+    const check = (body: any) => {
+        const sink = { failures: [] as string[], reports: [] as string[] };
+        checkDijkstraTx(sink, {
+            body, network: "mainnet", stakeRegistered: () => false,
+            providedScripts: new Map(), legacyMode: false, strict: true,
+        });
+        return sink.failures;
+    };
+
+    test("a later child deposit sees an earlier child's registration", () => {
+        const body = { subTransactions: [
+            { body: { certs: [regCert] } },
+            { body: { directDeposits: rewardMap(5n) } },
+        ] };
+        expect(check(body).some((f) => f.startsWith("DirectDepositAccountsMissing"))).toBe(false);
+    });
+    test("a child deposit does not see a later top-level registration", () => {
+        const body = { certs: [regCert], subTransactions: [{ body: { directDeposits: rewardMap(5n) } }] };
+        expect(check(body).some((f) => f.startsWith("DirectDepositAccountsMissing"))).toBe(true);
+    });
+    test("a top-level deposit sees an earlier child registration", () => {
+        const body = { subTransactions: [{ body: { certs: [regCert] } }], directDeposits: rewardMap(5n) };
+        expect(check(body).some((f) => f.startsWith("DirectDepositAccountsMissing"))).toBe(false);
+    });
+});
+
+describe("Dijkstra account-balance interval threading across the batch", () => {
+    const KEY_B = "bb".repeat(28);
+    const ra = fromHex("e1" + KEY_B);
+    const at = (lo: bigint | null, hi: bigint | null) => ({ rewardAccount: ra, interval: { contains: (b: bigint) => (lo == null || b >= lo) && (hi == null || b < hi), toJson: () => ({ lo, hi }) } });
+    const rewardMap = (keyHex: string, amount: bigint) => ({ map: [{ rewardAccount: { type: "stakeKey", network: "mainnet", credentials: { toString: () => keyHex } }, amount }] });
+    const check = (body: any, opts: { rewardBalances?: Map<string, bigint>; stakeRegistered?: (k: string) => boolean } = {}) => {
+        const sink = { failures: [] as string[], reports: [] as string[] };
+        checkDijkstraTx(sink, {
+            body, network: "mainnet", rewardBalances: opts.rewardBalances ?? new Map([[KEY_B, 5n]]),
+            stakeRegistered: opts.stakeRegistered ?? (() => true),
+            providedScripts: new Map(), legacyMode: false, strict: true,
+        });
+        return sink.failures;
+    };
+
+    test("a later child interval sees an earlier child deposit", () => {
+        const body = { subTransactions: [
+            { body: { directDeposits: rewardMap(KEY_B, 20n) } },
+            { body: { accountBalanceIntervals: [at(25n, null)] } },
+        ] };
+        expect(check(body).some((f) => f.startsWith("BalancesOutsideAccountBalanceIntervals"))).toBe(false);
+    });
+    test("a child interval does not see its own deposit", () => {
+        const body = { subTransactions: [{ body: { directDeposits: rewardMap(KEY_B, 20n), accountBalanceIntervals: [at(25n, null)] } }] };
+        expect(check(body).some((f) => f.startsWith("BalancesOutsideAccountBalanceIntervals"))).toBe(true);
+    });
+    test("top-level ordinary intervals see child deposits, starting intervals do not", () => {
+        const child = { body: { directDeposits: rewardMap(KEY_B, 20n) } };
+        expect(check({ subTransactions: [child], accountBalanceIntervals: [at(25n, null)], startingAccountBalanceIntervals: [at(5n, null)] })).toEqual([]);
+        expect(check({ subTransactions: [child], startingAccountBalanceIntervals: [at(25n, null)] }).some((f) => f.startsWith("BalancesOutsideStartingAccountBalanceIntervals"))).toBe(true);
+    });
+    test("a later child interval sees an earlier withdrawal", () => {
+        const body = { subTransactions: [
+            { body: { withdrawals: rewardMap(KEY_B, 5n) } },
+            { body: { accountBalanceIntervals: [at(0n, null)] } },
+        ] };
+        expect(check(body).some((f) => f.startsWith("BalancesOutsideAccountBalanceIntervals"))).toBe(false);
+    });
+    test("a later child interval sees an earlier registration and deposit", () => {
+        const KEY_C = "cc".repeat(28);
+        const raC = fromHex("e1" + KEY_C);
+        const body = { subTransactions: [
+            { body: { certs: [{ certType: 7, stakeCredential: { type: 0, hash: KEY_C } }], directDeposits: rewardMap(KEY_C, 9n) } },
+            { body: { accountBalanceIntervals: [{ rewardAccount: raC, interval: { contains: (b: bigint) => b === 9n, toJson: () => ({ lo: 9n, hi: 9n }) } }] } },
+        ] };
+        const failures = check(body, { rewardBalances: new Map([[KEY_C, 0n]]), stakeRegistered: () => false });
+        expect(failures).toEqual([]);
     });
 });

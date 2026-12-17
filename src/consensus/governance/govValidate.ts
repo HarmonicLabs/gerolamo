@@ -9,7 +9,7 @@
  */
 import { settings } from "../../config/settings";
 import { logger } from "../../utils/logger";
-import { bodyHasGovernance, decodeGovTx, type GovTxModel } from "./govTxDecode";
+import { bodyHasGovernance, decodeGovTx, dijkstraSubTxBodies, type GovTxModel } from "./govTxDecode";
 import { checkGovTx, GovBlockOverlay, type GovLedgerView, type GovRuleParams } from "./govRules";
 import { buildGovLedgerView } from "./govLedgerView";
 
@@ -62,7 +62,18 @@ export function blockGovModels(input: Pick<GovBlockInput, "bodies" | "invalid">,
     const out: Array<{ index: number; model: GovTxModel }> = [];
     input.bodies.forEach((b, i) => {
         if (input.invalid.has(i) || !b.bytes || !bodyHasGovernance(b.bytes)) return;
-        try { out.push({ index: i, model: decodeGovTx(b.bytes, b.txId) }); }
+        // Dijkstra key-23 sub-transactions are applied before the enclosing transaction, each with
+        // the id of its own body; governance inside them is checked in that same order.
+        dijkstraSubTxBodies(b.bytes).forEach((sb, j) => {
+            if (!bodyHasGovernance(sb)) return;
+            try { out.push({ index: i, model: decodeGovTx(sb) }); }
+            catch (err) { stats.decodeErrors++; reports.push(`tx[${i}].sub[${j}]: governance content not decodable (${(err as Error).message}); not checked`); }
+        });
+        try {
+            const model = decodeGovTx(b.bytes, b.txId);
+            if (model.certs.length || model.proposals.length || model.votes.length || model.withdrawals.length || model.treasuryValue !== null)
+                out.push({ index: i, model });
+        }
         catch (err) { stats.decodeErrors++; reports.push(`tx[${i}]: governance content not decodable (${(err as Error).message}); not checked`); }
     });
     return out;

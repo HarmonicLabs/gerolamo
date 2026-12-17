@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { Cbor, CborArray, CborBytes, CborMap, CborSimple, CborUInt } from "@harmoniclabs/cbor";
+import { Cbor, CborArray, CborBytes, CborMap, CborSimple, CborUInt, LazyCborArray } from "@harmoniclabs/cbor";
 import { blake2b_256 } from "@harmoniclabs/crypto";
 import { Address, Credential, CredentialType, DijkstraBlock, DijkstraHeader, MultiEraBlock, MultiEraHeader, PubKeyHash, Value } from "@harmoniclabs/cardano-ledger-ts";
 import { fromHex, toHex } from "@harmoniclabs/uint8array-utils";
-import { headerParser, localRollForwardMessage } from "../blockHeaderParser";
+import { blockFetchHeaderIdentity, headerHashForEra, headerParser, localRollForwardMessage } from "../blockHeaderParser";
+import { VolatileStore } from "../../storage/volatileStore";
 import { tieBreakInfoOf, vrfFlavorForEra } from "../tieBreak";
 import { validateHeader } from "../BlockHeaderValidator";
 import { verifyBlockBodyHash } from "../bodyHash";
@@ -58,8 +59,35 @@ describe("Dijkstra headers (bug 425)", () => {
         expect(parsed).not.toBeNull();
         expect(parsed!.era).toBe(8);
         expect(parsed!.slot).toBe(86407n);
-        expect(toHex(parsed!.blockHeaderHash)).toBe(toHex(blake2b_256(headerBytes)));
+        expect(toHex(parsed!.blockHeaderHash)).toBe(toHex(headerHashForEra(8, headerBytes)));
+        expect(toHex(parsed!.blockHeaderHash)).not.toBe(toHex(blake2b_256(headerBytes)));
         expect(parsed!.multiEraHeader.header instanceof DijkstraHeader).toBe(true);
+    });
+    test("Dijkstra header hash covers header_body bytes and the raw KES signature (protocol 12+)", () => {
+        const lazy = Cbor.parseLazy(headerBytes) as LazyCborArray;
+        const bodyBytes = lazy.array[0]!;
+        const sig = (Cbor.parse(lazy.array[1]!) as CborBytes).bytes;
+        const signed = new Uint8Array(bodyBytes.length + sig.length);
+        signed.set(bodyBytes, 0); signed.set(sig, bodyBytes.length);
+        const expected = blake2b_256(signed);
+        expect(toHex(headerHashForEra(8, headerBytes))).toBe(toHex(expected));
+        expect(toHex(blockFetchHeaderIdentity(wrap8(blockBytes)).hash)).toBe(toHex(expected));
+        expect(toHex(VolatileStore.hashOf(wrap8(blockBytes)))).toBe(toHex(expected));
+    });
+    test("two consecutive Dijkstra headers link by the new hash rule", async () => {
+        setExperimentalHardForks(true);
+        const K = (n: string) => new URL(`../../pool/__fixtures__/cli-keys/${n}`, import.meta.url).pathname;
+        const nonce = fromHex("aa72206c1e2884c06e32970f7d383c59f28b2046434c5bb456c105f344ca154c");
+        const cold = loadColdSigningKey(K("cold.skey")), kes = loadKesSigningKey(K("kes.skey"), K("kes.vkey")), vrf = loadVrfSigningKey(K("vrf.skey"), K("vrf.vkey"));
+        const slot1 = 333n * 86400n + 4242n, slot2 = slot1 + 1n;
+        const opcert = issueOperationalCert(kes.vkey, { next: 0n, coldVkey: cold.vkey }, slot1 / 129600n - 2n, cold).opcert.cert;
+        const base = { era: 8, nonce, coldVkey: cold.vkey, vrf, kes, opcert, protocolVersion: { major: 12, minor: 0 }, slotsPerKESPeriod: 129600n };
+        const b1 = forgeBlock({ ...base, blockNumber: 10n, slot: slot1, prevHash: new Uint8Array(32).fill(7) });
+        const b2 = forgeBlock({ ...base, blockNumber: 11n, slot: slot2, prevHash: b1.headerHash });
+        const p1 = (await headerParser(localRollForwardMessage(b1.blockFetchBytes).bytes))!;
+        const p2 = (await headerParser(localRollForwardMessage(b2.blockFetchBytes).bytes))!;
+        expect(toHex(p1.blockHeaderHash)).toBe(toHex(b1.headerHash));
+        expect(p2.prevHashHex).toBe(toHex(b1.headerHash));
     });
     test("chain selection reads the tie-break fields of a 12-field header (restricted VRF, as Conway)", () => {
         const t = tieBreakInfoOf(headerBytes)!;

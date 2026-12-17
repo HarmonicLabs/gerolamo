@@ -10,7 +10,7 @@
  * started on the directory picks these blocks up like its own.
  */
 import { settings } from "../config/settings";
-import { blake2b_256 } from "@harmoniclabs/crypto";
+import { headerHashForEra } from "../consensus/blockHeaderParser";
 import { existsSync } from "node:fs";
 import { mkdir, open as openFile, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -96,17 +96,10 @@ export class VolatileStore {
         return Buffer.from(hash).toString("hex");
     }
 
-    /** Header hash of a disk-encoded block. Byron hashes the `[kind, header]` wrapper (kind 0 EBB, 1 regular). */
+    /** Header hash of a disk-encoded block (era-aware: Byron wrapper, Dijkstra body+sig). */
     static hashOf(bytes: Uint8Array, h = locateHeader(bytes)): Uint8Array {
         const header = bytes.subarray(h.headerOffset, h.headerOffset + h.headerSize);
-        if (h.eraTag <= 1) {
-            const wrapped = new Uint8Array(2 + header.length);
-            wrapped[0] = 0x82;
-            wrapped[1] = h.eraTag;
-            wrapped.set(header, 2);
-            return new Uint8Array(blake2b_256(wrapped));
-        }
-        return new Uint8Array(blake2b_256(header));
+        return new Uint8Array(headerHashForEra(h.eraTag, header));
     }
 
     private async replay(): Promise<void> {

@@ -11,10 +11,10 @@
  * `[id, chunk_id, slot, block_hash, prev_hash, header_data, block_data, rollforward_header_cbor, is_valid, inserted_at, block_no]`
  * with `block_hash` / `prev_hash` as lowercase hex text (the `blocks.hash` column's form).
  */
-import { renameSync, writeFileSync } from "node:fs";
 import type { BlockRecord, BlockStore } from "./blockStore";
 import { locateHeader } from "./chunkFormat";
 import { blockNoOf, prevHashOf } from "./volatileStore";
+import { writeFileAtomicSync } from "./durableFs";
 
 let selectedTipHash: Uint8Array | null = null;
 let persistPath: string | null = null;
@@ -36,11 +36,19 @@ export function setSelectedTipHash(hash: Uint8Array | null): void {
             persistTimer = null;
             const cur = selectedTipHash;
             if (!cur || persistPath !== p) return;
-            // Temp file + rename: an in-place rewrite cut short by a crash leaves an empty file, which silently
-            // drops the "persisted tip" startup candidate (bug 245: the producer restarted at the SQLite journal's tip).
-            try { writeFileSync(p + ".tmp", hex(cur)); renameSync(p + ".tmp", p); } catch { /* best effort: the ledger journal / volatile chain top are the fallbacks */ }
+            // Temp file + fsync + rename + dir fsync: an in-place rewrite cut short by a crash leaves an
+            // empty file, which silently drops the "persisted tip" startup candidate (bug 245: the producer
+            // restarted at the SQLite journal's tip).
+            try { writeFileAtomicSync(p, hex(cur)); } catch { /* best effort: the ledger journal / volatile chain top are the fallbacks */ }
         }, 200);
     }
+}
+
+/** Write the selected tip immediately and durably (fsync file + directory), cancelling the throttle. */
+export function flushSelectedTip(): void {
+    if (!persistPath || !selectedTipHash) return;
+    if (persistTimer) { clearTimeout(persistTimer); persistTimer = null; }
+    writeFileAtomicSync(persistPath, hex(selectedTipHash));
 }
 
 export function getSelectedTipHash(): Uint8Array | null {

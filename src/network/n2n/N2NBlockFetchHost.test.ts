@@ -18,9 +18,11 @@ import type { RelayChainStore } from "./RelayChainStore";
 
 class FakeMux extends EventEmitter {
     sent: Uint8Array[] = [];
+    closed = false;
     send(payload: Uint8Array): void {
         this.sent.push(payload);
     }
+    close(): void { this.closed = true; }
 }
 
 const point = (slot: bigint, byte: number) => new ChainPoint({
@@ -104,5 +106,21 @@ describe("N2NBlockFetchHost", () => {
 
         expect(mux.sent).toHaveLength(1);
         expect(decode(mux.sent[0]!)).toBeInstanceOf(BlockFetchNoBlocks);
+    });
+
+    test("StBusy timeout and oversized control messages close the bearer", async () => {
+        const slow: RelayChainStore = { ...storeWithRange(true), getBlockRange: () => Bun.sleep(100).then(() => undefined) };
+        const mux = new FakeMux();
+        new N2NBlockFetchHost(mux as unknown as Multiplexer, slow, { timeouts: { busyMs: 20 } });
+        mux.emit(MiniProtocol.BlockFetch as any, new BlockFetchRequestRange({ from: point(10n, 1), to: point(21n, 3) }).toCborBytes());
+        await Bun.sleep(40);
+        expect(mux.closed).toBe(true);
+
+        const mux2 = new FakeMux();
+        new N2NBlockFetchHost(mux2 as unknown as Multiplexer, storeWithRange(true), { maxControlBytes: 16 });
+        mux2.emit(MiniProtocol.BlockFetch as any, new BlockFetchRequestRange({ from: point(10n, 1), to: point(21n, 3) }).toCborBytes());
+        await Bun.sleep(0);
+        expect(mux2.closed).toBe(true);
+        expect(mux2.sent).toHaveLength(0);
     });
 });

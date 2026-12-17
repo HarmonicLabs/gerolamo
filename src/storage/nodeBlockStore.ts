@@ -16,7 +16,7 @@ import { sql } from "../sql";
 import { logger } from "../utils/logger";
 import { BlockStore } from "./blockStore";
 import { ChunkRelayChainStore } from "../network/n2n/ChunkRelayChainStore";
-import { chainConnects, persistSelectedTipTo, setSelectedTipHash } from "./blockReads";
+import { chainConnects, flushSelectedTip, persistSelectedTipTo, setSelectedTipHash } from "./blockReads";
 import { existsSync } from "node:fs";
 import type { RelayChainStore } from "../network/n2n/RelayChainStore";
 import { epochForSlot, firstSlotOfEpoch, normalizeEpochNetwork, type EpochNetwork } from "../utils/epochFromSlotCalculations";
@@ -192,6 +192,7 @@ export async function flushPrimaryBlockStore(): Promise<void> {
 export function noteSelectedTip(hash: Uint8Array): void {
     relayStore?.setTip(hash);
     setSelectedTipHash(hash);
+    flushSelectedTip(); // durable hand-off: the SQLite range is already committed at this point
 }
 
 /**

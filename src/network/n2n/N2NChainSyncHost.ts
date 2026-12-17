@@ -19,6 +19,7 @@ import { logger } from "../../utils/logger";
 import { isN2NInitiatorFrame, sendN2NResponder } from "./N2NDirection";
 import type { RelayChainStore, RelayHeader } from "./RelayChainStore";
 import { noteServed } from "../nodeMetrics";
+import { N2N_MAX_MESSAGE_BYTES, N2NStateGuard } from "./n2nStateGuard";
 
 const log = logger.child("n2n.chainsync");
 
@@ -30,6 +31,9 @@ export interface N2NChainSyncHostOptions {
     /** Peer label for the trace lines. */
     peer?: string;
     pollIntervalMs?: number;
+    /** Per-state timeouts (network-spec Table 3.6); overridden in tests. */
+    timeouts?: Partial<{ idleMs: number; canAwaitMs: number; mustReplyMs: number; intersectMs: number }>;
+    maxMessageBytes?: number;
 }
 
 export class N2NChainSyncHost {
@@ -57,6 +61,8 @@ export class N2NChainSyncHost {
     private handleChain: Promise<void> = Promise.resolve();
     private pollTimer: ReturnType<typeof setTimeout> | undefined;
     private disposed = false;
+    private readonly guard: N2NStateGuard;
+    private readonly maxMessageBytes: number;
     /**
      * MsgRequestNext received and not yet answered with a RollForward / RollBackward. A client may pipeline
      * several (ours does while catching up); each gets its own MsgAwaitReply when we are at the tip, and the
@@ -75,10 +81,38 @@ export class N2NChainSyncHost {
         this.store = store;
         this.peer = options.peer ?? "peer";
         this.pollIntervalMs = Math.max(10, options.pollIntervalMs ?? 250);
+        this.maxMessageBytes = options.maxMessageBytes ?? N2N_MAX_MESSAGE_BYTES;
+        this.guard = new N2NStateGuard(`ChainSync ${this.peer}`, (reason) => this.abort(reason));
+        const timeouts = {
+            idleMs: options.timeouts?.idleMs ?? 3_673_000,
+            canAwaitMs: options.timeouts?.canAwaitMs ?? 10_000,
+            mustReplyMs: options.timeouts?.mustReplyMs ?? 269_000, // spec: random 135-269 s
+            intersectMs: options.timeouts?.intersectMs ?? 10_000,
+        };
+        this.limits = {
+            StIdle: { timeoutMs: timeouts.idleMs, maxBytes: this.maxMessageBytes },
+            StCanAwait: { timeoutMs: timeouts.canAwaitMs, maxBytes: this.maxMessageBytes },
+            StMustReply: { timeoutMs: timeouts.mustReplyMs, maxBytes: this.maxMessageBytes },
+            StIntersect: { timeoutMs: timeouts.intersectMs, maxBytes: this.maxMessageBytes },
+        };
+        this.guard.enter("StIdle", this.limits.StIdle!);
         this.listener = (chunk, header) => {
             if (isN2NInitiatorFrame(header)) this.onChunk(chunk);
         };
         this.mplexer.on(MiniProtocol.ChainSync, this.listener);
+    }
+
+    private readonly limits: Record<string, { timeoutMs: number; maxBytes: number }>;
+
+    private enter(state: "StIdle" | "StCanAwait" | "StMustReply" | "StIntersect"): void {
+        if (!this.disposed) this.guard.enter(state, this.limits[state]!);
+    }
+
+    private abort(reason: string): void {
+        if (this.disposed) return;
+        log.warn(`ChainSync host ${this.peer}: ${reason}; closing connection`);
+        this.dispose();
+        try { this.mplexer.close?.({ closeSocket: true }); } catch { /* ignore */ }
     }
 
     /** Slot the client has been served up to (null while it has not found an intersection). */
@@ -92,6 +126,7 @@ export class N2NChainSyncHost {
         this.disposed = true;
         if (this.pollTimer) clearTimeout(this.pollTimer);
         this.pollTimer = undefined;
+        this.guard.dispose();
         try {
             this.mplexer.off(MiniProtocol.ChainSync, this.listener);
         } catch {
@@ -133,9 +168,11 @@ export class N2NChainSyncHost {
                 parsed = result.parsed;
                 offset = result.offset;
             } catch {
+                if (data.length > this.maxMessageBytes) { this.abort(`partial message of ${data.length} bytes exceeds ${this.maxMessageBytes}`); return; }
                 this.previousBytes = Uint8Array.prototype.slice.call(data);
                 return;
             }
+            if (!this.guard.fits(offset)) return;
             const message = chainSyncMessageFromCborObj(parsed);
             this.trace("←", describe(message));
             const run = this.handleChain.then(() => this.handleMessage(message));
@@ -150,10 +187,12 @@ export class N2NChainSyncHost {
 
     private async handleMessage(message: unknown): Promise<void> {
         if (message instanceof ChainSyncFindIntersect) {
+            this.enter("StIntersect");
             const tip = await this.store.getTip();
             const found = await this.store.findIntersect([...message.points]);
             if (!found) {
                 this.send(new ChainSyncIntersectNotFound({ tip }));
+                this.enter("StIdle");
                 return;
             }
             this.cursor = found.point;
@@ -161,6 +200,7 @@ export class N2NChainSyncHost {
             this.served.length = 0;
             this.remember(found.point);
             this.send(new ChainSyncIntersectFound({ point: found.point, tip }));
+            this.enter("StIdle");
             return;
         }
         if (message instanceof ChainSyncRequestNext) {
@@ -170,9 +210,11 @@ export class N2NChainSyncHost {
                 this.pendingRollback = null;
                 this.owed--;
                 this.send(new ChainSyncRollBackwards({ point, tip: await this.store.getTip() }));
+                this.enter("StIdle");
                 return;
             }
             if (this.pollTimer) { this.send(new ChainSyncAwaitReply()); return; } // already waiting at the tip for an earlier request: this one waits too
+            this.enter("StCanAwait");
             await this.sendNextOrAwait();
             return;
         }
@@ -184,9 +226,11 @@ export class N2NChainSyncHost {
         if (next) {
             if (await this.rolledBackInstead(next)) return;
             await this.sendHeader(next);
+            this.enter("StIdle");
             return;
         }
         this.send(new ChainSyncAwaitReply());
+        this.enter("StMustReply");
         this.schedulePoll();
     }
 
@@ -221,6 +265,7 @@ export class N2NChainSyncHost {
         this.cursor = back.point;
         this.owed = Math.max(0, this.owed - 1);
         this.send(new ChainSyncRollBackwards({ point: back.point, tip: await this.store.getTip() }));
+        this.enter("StIdle");
         return true;
     }
 
@@ -251,7 +296,7 @@ export class N2NChainSyncHost {
                 if (await this.rolledBackInstead(next)) continue; // the rollback answered one request
                 await this.sendHeader(next);
             }
-            if (this.owed === 0) return;
+            if (this.owed === 0) { this.enter("StIdle"); return; }
         } catch (error) {
             log.warn("tip poll failed:", error);
         }

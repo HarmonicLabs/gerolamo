@@ -17,7 +17,7 @@ import { slotAt } from "../pool/slotClock";
 export type HfcEraIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export interface TxIdRequest { kind: "requestTxIds"; blocking: boolean; ack: number; req: number }
-export interface TxRequest { kind: "requestTxs"; ids: Uint8Array[] }
+export interface TxRequest { kind: "requestTxs"; ids: Uint8Array[]; eras?: Array<number | null> }
 export type TxSubmissionServerMessage = TxIdRequest | TxRequest | { kind: "other"; tag: number };
 
 /** Bytes of a mempool hash whatever view the mempool hands out (Int32Array, Uint8Array, plain array). */
@@ -47,11 +47,15 @@ export function parseTxSubmissionMessages(chunk: Uint8Array): TxSubmissionServer
                 });
             } else if (tag === 2 && m.array[1] instanceof CborArray) {
                 const ids: Uint8Array[] = [];
+                const eras: Array<number | null> = [];
                 for (const id of m.array[1].array) {
-                    if (id instanceof CborArray && id.array[1] instanceof CborBytes) ids.push(id.array[1].bytes); // [eraIndex, hash]
-                    else if (id instanceof CborBytes) ids.push(id.bytes);
+                    if (id instanceof CborArray && id.array[1] instanceof CborBytes) {
+                        ids.push(id.array[1].bytes); // [eraIndex, hash]
+                        eras.push(id.array[0] instanceof CborUInt ? Number(id.array[0].num) : null);
+                    }
+                    else if (id instanceof CborBytes) { ids.push(id.bytes); eras.push(null); }
                 }
-                out.push({ kind: "requestTxs", ids });
+                out.push({ kind: "requestTxs", ids, eras });
             } else out.push({ kind: "other", tag });
         }
         if (parsed.offset <= 0 || parsed.offset >= rest.length) break;
@@ -68,7 +72,12 @@ export function encodeReplyTxIds(era: HfcEraIndex, entries: Array<{ hash: Uint8A
 
 /** MsgReplyTxs = [3, 9f [eraIndex, #6.24(txBytes)] … ff] */
 export function encodeReplyTxs(era: HfcEraIndex, txs: Uint8Array[]): Uint8Array {
-    const list = txs.map((t) => new CborArray([new CborUInt(BigInt(era)), new CborTag(24, new CborBytes(t))]));
+    return encodeReplyTxsWithEras(txs.map((bytes) => ({ era, bytes })));
+}
+
+/** MsgReplyTxs echoing the era index of each requested id (the requested id is [era, hash]). */
+export function encodeReplyTxsWithEras(entries: Array<{ era: number | null; bytes: Uint8Array }>): Uint8Array {
+    const list = entries.map((t) => new CborArray([new CborUInt(BigInt(t.era ?? 0)), new CborTag(24, new CborBytes(t.bytes))]));
     return Cbor.encode(new CborArray([new CborUInt(3n), new CborArray(list, { indefinite: true })]));
 }
 
@@ -90,7 +99,7 @@ export function hfcEraIndexNow(): HfcEraIndex {
 
 // ───────────── the server (responder) side: what an inbound peer sends us, what we ask it ─────────────
 
-export interface TxIdAnnouncement { hash: Uint8Array; size: number }
+export interface TxIdAnnouncement { hash: Uint8Array; size: number; era?: number | null }
 export interface TxSubmissionTx { era: number | null; bytes: Uint8Array }
 export type TxSubmissionClientMessage =
     | { kind: "init" }
@@ -117,7 +126,8 @@ export function parseTxSubmissionClientMessages(chunk: Uint8Array): TxSubmission
                     if (!(e instanceof CborArray) || e.array.length < 2) continue;
                     const id = e.array[0];
                     const hash = id instanceof CborArray && id.array[1] instanceof CborBytes ? id.array[1].bytes : id instanceof CborBytes ? id.bytes : null;
-                    if (hash && e.array[1] instanceof CborUInt) ids.push({ hash, size: Number(e.array[1].num) });
+                    const era = id instanceof CborArray && id.array[0] instanceof CborUInt ? Number(id.array[0].num) : null;
+                    if (hash && e.array[1] instanceof CborUInt) ids.push({ hash, size: Number(e.array[1].num), era });
                 }
                 out.push({ kind: "replyTxIds", ids });
             } else if (tag === 3 && m.array[1] instanceof CborArray) {
@@ -144,7 +154,12 @@ export function encodeRequestTxIds(blocking: boolean, ack: number, req: number):
 
 /** MsgRequestTxs = [2, 9f [eraIndex, hash] … ff] */
 export function encodeRequestTxs(era: HfcEraIndex, hashes: Uint8Array[]): Uint8Array {
-    const list = hashes.map((h) => new CborArray([new CborUInt(BigInt(era)), new CborBytes(h)]));
+    return encodeRequestTxsWithEras(hashes.map((hash) => ({ era, hash })));
+}
+
+/** MsgRequestTxs echoing the era index each id was announced with. */
+export function encodeRequestTxsWithEras(entries: Array<{ era: number | null; hash: Uint8Array }>): Uint8Array {
+    const list = entries.map((e) => new CborArray([new CborUInt(BigInt(e.era ?? 0)), new CborBytes(e.hash)]));
     return Cbor.encode(new CborArray([new CborUInt(2n), new CborArray(list, { indefinite: true })]));
 }
 

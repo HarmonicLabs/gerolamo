@@ -10,9 +10,10 @@ import { MiniProtocol, Multiplexer, type MultiplexerHeader } from "@harmoniclabs
 import { Tx, DijkstraTx } from "@harmoniclabs/cardano-ledger-ts";
 import { toHex } from "@harmoniclabs/uint8array-utils";
 import { logger } from "../../utils/logger";
-import { encodeRequestTxIds, encodeRequestTxs, hashBytes, hfcEraIndexNow, parseTxSubmissionClientMessages, type HfcEraIndex, type TxIdAnnouncement } from "../txSubmissionCodec";
+import { encodeRequestTxIds, encodeRequestTxsWithEras, hashBytes, hfcEraIndexNow, parseTxSubmissionClientMessages, type HfcEraIndex, type TxIdAnnouncement } from "../txSubmissionCodec";
 import { isN2NInitiatorFrame, sendN2NResponder } from "./N2NDirection";
 import { getMempool } from "../../mempool";
+import { N2N_MAX_BLOCK_MESSAGE_BYTES, N2N_MAX_TXSUBMISSION_CONTROL_BYTES, N2NStateGuard } from "./n2nStateGuard";
 
 const log = logger.child("n2n");
 
@@ -30,6 +31,12 @@ export interface TxSubmissionResponderOptions {
     window?: number;
     /** Largest transaction accepted (bytes); the protocol parameter is 16 384 on every public network. */
     maxTxBytes?: number;
+    /** Max unacknowledged transaction ids (network-spec §3.9.2: 10). */
+    maxUnacked?: number;
+    /** Per-state timeouts (network-spec Table 3.11); overridden in tests. */
+    timeouts?: Partial<{ txIdsMs: number; txsMs: number }>;
+    maxControlBytes?: number;
+    maxReplyBytes?: number;
     /** Reject a body before it reaches the mempool (light check: hash matches the announced id). */
     validate?: (bytes: Uint8Array) => Promise<{ ok: true; hash: Uint8Array } | { ok: false; reason: string }>;
     /**
@@ -49,11 +56,18 @@ export class TxSubmissionResponder {
     private fetching: Uint8Array[] = [];         // ids of the outstanding MsgRequestTxs
     private readonly window: number;
     private readonly maxTxBytes: number;
+    private readonly maxUnacked: number;
+    private state: "init" | "txIdsBlocking" | "txIdsNonBlocking" | "txs" | "done" = "init";
     readonly stats = { announced: 0, fetched: 0, accepted: 0, rejected: 0 };
 
     constructor(private readonly opts: TxSubmissionResponderOptions) {
-        this.window = Math.max(1, Math.min(255, opts.window ?? 10));
+        this.maxUnacked = Math.max(1, Math.min(10, Math.trunc(opts.maxUnacked ?? 10)));
+        this.window = Math.max(1, Math.min(this.maxUnacked, Math.min(255, opts.window ?? 10)));
         this.maxTxBytes = opts.maxTxBytes ?? 16_384;
+    }
+
+    get protocolState() {
+        return this.state;
     }
 
     /** Process one chunk from the peer; returns the frames to send back, in order. */
@@ -65,14 +79,20 @@ export class TxSubmissionResponder {
                 if (this.started) continue;
                 this.started = true;
                 out.push(encodeRequestTxIds(true, 0, this.window)); // blocking: the peer answers when it has something
+                this.state = "txIdsBlocking";
             } else if (m.kind === "replyTxIds") {
+                if (this.announced.length + m.ids.length > this.maxUnacked) {
+                    throw new Error(`announced ${this.announced.length + m.ids.length} unacknowledged ids, max ${this.maxUnacked}`);
+                }
                 this.stats.announced += m.ids.length;
                 this.announced.push(...m.ids);
                 const known = await this.knownHashes();
-                const want = m.ids.filter((id) => id.size <= this.maxTxBytes && !known.has(toHex(id.hash))).map((id) => id.hash);
+                const want = m.ids.filter((id) => id.size <= this.maxTxBytes && !known.has(toHex(id.hash)));
                 if (want.length) {
-                    this.fetching = want;
-                    out.push(encodeRequestTxs((this.opts.era ?? hfcEraIndexNow)(), want));
+                    this.fetching = want.map((id) => id.hash);
+                    const fallbackEra = (this.opts.era ?? hfcEraIndexNow)();
+                    out.push(encodeRequestTxsWithEras(want.map((id) => ({ era: id.era ?? fallbackEra, hash: id.hash }))));
+                    this.state = "txs";
                 } else {
                     out.push(this.nextIdRequest());
                 }
@@ -83,6 +103,7 @@ export class TxSubmissionResponder {
                 out.push(this.nextIdRequest());
             } else if (m.kind === "done") {
                 this.done = true;
+                this.state = "done";
             }
         }
         return out;
@@ -92,6 +113,7 @@ export class TxSubmissionResponder {
     private nextIdRequest(): Uint8Array {
         const ack = this.announced.length;
         this.announced = [];
+        this.state = "txIdsBlocking";
         return encodeRequestTxIds(true, ack, this.window);
     }
 
@@ -166,18 +188,44 @@ export class N2NTxSubmissionHost {
     private readonly onPayload: (payload: Uint8Array, header?: MultiplexerHeader) => void;
     private queue: Promise<void> = Promise.resolve();
     private disposed = false;
+    private readonly guard: N2NStateGuard;
+    private readonly limits: Record<string, { timeoutMs: number; maxBytes: number }>;
 
     constructor(private readonly mplexer: Multiplexer, opts: TxSubmissionResponderOptions) {
         this.responder = new TxSubmissionResponder(opts);
+        const controlBytes = opts.maxControlBytes ?? N2N_MAX_TXSUBMISSION_CONTROL_BYTES;
+        const replyBytes = opts.maxReplyBytes ?? N2N_MAX_BLOCK_MESSAGE_BYTES;
+        this.limits = {
+            init: { timeoutMs: 0, maxBytes: controlBytes },
+            txIdsBlocking: { timeoutMs: 0, maxBytes: replyBytes },
+            txIdsNonBlocking: { timeoutMs: opts.timeouts?.txIdsMs ?? 10_000, maxBytes: replyBytes },
+            txs: { timeoutMs: opts.timeouts?.txsMs ?? 10_000, maxBytes: replyBytes },
+            done: { timeoutMs: 0, maxBytes: controlBytes },
+        };
+        this.guard = new N2NStateGuard(`TxSubmission ${opts.peer ?? ""}`, (reason) => this.abort(reason));
+        this.guard.enter("init", this.limits.init!);
         this.onPayload = (payload, header) => {
             if (!isN2NInitiatorFrame(header) || this.disposed) return;
             this.queue = this.queue.then(async () => {
+                if (this.disposed) return;
+                if (!this.guard.fits(payload.length)) return;
                 const frames = await this.responder.receive(payload);
                 if (this.disposed) return;
                 for (const f of frames) sendN2NResponder(this.mplexer, MiniProtocol.TxSubmission, f);
-            }).catch((err) => log.warn(`tx-submission host error: ${err instanceof Error ? err.message : String(err)}`));
+                const state = this.responder.protocolState;
+                if (!this.disposed) this.guard.enter(state, this.limits[state]!);
+            }).catch((err) => {
+                this.abort(`tx-submission host error: ${err instanceof Error ? err.message : String(err)}`);
+            });
         };
         this.mplexer.on(MiniProtocol.TxSubmission, this.onPayload);
+    }
+
+    private abort(reason: string): void {
+        if (this.disposed) return;
+        log.warn(`${reason}; closing connection`);
+        this.dispose();
+        try { this.mplexer.close?.({ closeSocket: true }); } catch { /* ignore */ }
     }
 
     get stats() { return this.responder.stats; }
@@ -185,6 +233,7 @@ export class N2NTxSubmissionHost {
     dispose(): void {
         if (this.disposed) return;
         this.disposed = true;
+        this.guard.dispose();
         this.mplexer.off(MiniProtocol.TxSubmission, this.onPayload);
     }
 }

@@ -13,8 +13,9 @@
  * to `chunkSlots + 2` offsets) and starts the new files.
  */
 import { existsSync } from "node:fs";
-import { mkdir, open as openFile, readdir, stat, truncate } from "node:fs/promises";
+import { mkdir, open as openFile, readdir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { syncDir, syncFile, truncateSynced, unlinkIfExists, writeFileAtomic } from "./durableFs";
 import { HashIndex } from "./hashIndex";
 import { type BlockSyncPolicy, blockSyncPolicy } from "./volatileStore";
 import {
@@ -115,11 +116,13 @@ export class ChunkStore {
     }
 
     private async scan(): Promise<void> {
-        const names = await readdir(this.dir);
+        const names = new Set(await readdir(this.dir));
         const nos = new Set<number>();
         for (const n of names) {
-            const m = /^(\d{5})\.chunk$/.exec(n);
-            if (m) nos.add(Number(m[1]));
+            const m = /^(\d{5})\.(chunk|primary|secondary)$/.exec(n);
+            if (m && names.has(chunkFileName(Number(m[1]), "chunk")) && names.has(chunkFileName(Number(m[1]), "primary")) && names.has(chunkFileName(Number(m[1]), "secondary"))) {
+                nos.add(Number(m[1]));
+            }
         }
         this.chunkNos = [...nos].sort((a, b) => a - b);
     }
@@ -371,10 +374,11 @@ export class ChunkStore {
             const len = tailBytes.length ? cborLen(tailBytes) : 0;
             chunkBytes = lastStart + len;
         } else chunkBytes = 0;
-        if (chunkBytes !== chunkSize) await truncate(chunkPath, chunkBytes);
-        if (entries.length !== fullEntries) await truncate(secPath, entries.length * SECONDARY_ENTRY_SIZE);
+        if (chunkBytes !== chunkSize) await truncateSynced(chunkPath, chunkBytes, this.sync);
+        if (entries.length !== fullEntries) await truncateSynced(secPath, entries.length * SECONDARY_ENTRY_SIZE, this.sync);
         const priNow = existsSync(priPath) ? await this.fileSize(priPath) : 0;
-        if (priNow !== 1 + 4 * offsets.length) await Bun.write(priPath, encodePrimary(offsets));
+        if (priNow !== 1 + 4 * offsets.length) await writeFileAtomic(priPath, encodePrimary(offsets), this.sync);
+        if (this.sync) await syncDir(this.dir);
         this.tail = { chunkNo, offsets, entries, chunkBytes };
     }
 
@@ -476,9 +480,10 @@ export class ChunkStore {
     }
 
     private async startChunk(chunkNo: number): Promise<void> {
-        await Bun.write(this.path(chunkNo, "primary"), encodePrimary([0]));
-        await Bun.write(this.path(chunkNo, "secondary"), new Uint8Array(0));
-        await Bun.write(this.path(chunkNo, "chunk"), new Uint8Array(0));
+        await writeFileAtomic(this.path(chunkNo, "primary"), encodePrimary([0]), false);
+        await writeFileAtomic(this.path(chunkNo, "secondary"), new Uint8Array(0), false);
+        await writeFileAtomic(this.path(chunkNo, "chunk"), new Uint8Array(0), false);
+        if (this.sync) { await syncFile(this.path(chunkNo, "primary")); await syncDir(this.dir); }
         if (!this.chunkNos.includes(chunkNo)) this.chunkNos = [...this.chunkNos, chunkNo].sort((a, b) => a - b);
         this.tail = { chunkNo, offsets: [0], entries: [], chunkBytes: 0 };
     }
@@ -508,12 +513,11 @@ export class ChunkStore {
         if (this.readOnly) throw new Error("truncateAfter: store opened read-only");
         const keepChunk = chunkNoOf(slot, this.chunkSlots);
         let removed = 0;
-        const { unlink } = await import("node:fs/promises");
         for (const n of [...this.chunkNos]) {
             if (n <= keepChunk) continue;
             const idx = await this.index(n);
             removed += idx?.entries.length ?? 0;
-            for (const ext of ["chunk", "primary", "secondary"] as const) await unlink(this.path(n, ext)).catch(() => {});
+            for (const ext of ["chunk", "primary", "secondary"] as const) await unlinkIfExists(this.path(n, ext));
             this.cache.delete(n);
         }
         this.chunkNos = this.chunkNos.filter((n) => n <= keepChunk);
@@ -526,9 +530,9 @@ export class ChunkStore {
                 const cutBytes = keep.length ? (idx.entries[keep.length] ? idx.entries[keep.length]!.blockOffset : idx.chunkBytes) : 0;
                 const rel = keep.length ? (keep[keep.length - 1]!.isEbb ? 0 : relativeSlot(keep[keep.length - 1]!.slotOrEbb, keepChunk, this.chunkSlots)) : -1;
                 const offsets = idx.offsets.slice(0, rel + 2); // through the kept block's end offset
-                await truncate(this.path(keepChunk, "chunk"), cutBytes);
-                await truncate(this.path(keepChunk, "secondary"), keep.length * SECONDARY_ENTRY_SIZE);
-                await Bun.write(this.path(keepChunk, "primary"), encodePrimary(offsets));
+                await truncateSynced(this.path(keepChunk, "chunk"), cutBytes, this.sync);
+                await truncateSynced(this.path(keepChunk, "secondary"), keep.length * SECONDARY_ENTRY_SIZE, this.sync);
+                await writeFileAtomic(this.path(keepChunk, "primary"), encodePrimary(offsets), this.sync);
                 this.cache.delete(keepChunk);
                 this.tail = { chunkNo: keepChunk, offsets, entries: keep, chunkBytes: cutBytes };
             } else if (this.tail?.chunkNo !== keepChunk) {
@@ -541,8 +545,9 @@ export class ChunkStore {
         // so the next access rebuilds it from the remaining chunks.
         if (this.hashIndexPath !== false) {
             this.hashIndex = null;
-            await unlink(this.hashIndexPath).catch(() => {});
+            await unlinkIfExists(this.hashIndexPath);
         }
+        if (this.sync) await syncDir(this.dir);
         return removed;
     }
 
@@ -558,24 +563,28 @@ export class ChunkStore {
         const last = this.chunkNos[this.chunkNos.length - 1];
         if (last == null) return { chunks: 0, blocks: 0 };
         if (firstKeep > last) throw new RangeError(`pruneBefore: cutoff slot ${slot} is beyond the chunk store tip`);
-        const { unlink } = await import("node:fs/promises");
-        let chunks = 0, blocks = 0;
-        for (const n of [...this.chunkNos]) {
-            if (n >= firstKeep) continue;
+        const drop = this.chunkNos.filter((n) => n < firstKeep);
+        let blocks = 0;
+        for (const n of drop) {
             const idx = await this.index(n);
             blocks += idx?.entries.length ?? 0;
-            for (const ext of ["chunk", "primary", "secondary"] as const) await unlink(this.path(n, ext)).catch(() => {});
-            this.cache.delete(n);
-            chunks++;
         }
+        // Rewrite the hash index for the kept chunks first (durable), then unlink: a crash cannot
+        // leave the index pointing at dropped chunks or a partially deleted chunk listed as present.
         this.chunkNos = this.chunkNos.filter((n) => n >= firstKeep);
         if (this.tail && this.tail.chunkNo < firstKeep) this.tail = null;
         if (this.hashIndexPath !== false) {
-            await unlink(this.hashIndexPath).catch(() => {});
+            await unlinkIfExists(this.hashIndexPath);
             this.hashIndex = null;
             await this.openHashIndex();
+            if (this.sync) await syncDir(dirname(this.hashIndexPath));
         }
-        return { chunks, blocks };
+        for (const n of drop) {
+            for (const ext of ["chunk", "primary", "secondary"] as const) await unlinkIfExists(this.path(n, ext));
+            this.cache.delete(n);
+        }
+        if (this.sync) await syncDir(this.dir);
+        return { chunks: drop.length, blocks };
     }
 
     /** Finalise the open chunk when the store is closed at a chunk boundary (optional). */

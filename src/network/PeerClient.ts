@@ -19,9 +19,9 @@ import {
 } from "@harmoniclabs/ouroboros-miniprotocols-ts";
 import { connect, Socket } from "node:net";
 import { logger } from "../utils/logger";
-import { keepAliveTimeoutMs, keepAliveVerdict } from "./keepAliveWatch";
+import { KeepAliveGate, keepAliveTimeoutMs, keepAliveVerdict } from "./keepAliveWatch";
 import { fromHex } from "@harmoniclabs/uint8array-utils";
-import { AnnounceWindow, encodeInit, encodeReplyTxIds, encodeReplyTxs, hashBytes, hfcEraIndexNow, parseTxSubmissionMessages } from "./txSubmissionCodec";
+import { AnnounceWindow, encodeInit, encodeReplyTxIds, encodeReplyTxsWithEras, hashBytes, hfcEraIndexNow, parseTxSubmissionMessages } from "./txSubmissionCodec";
 export { hashBytes } from "./txSubmissionCodec";
 import type { GerolamoConfig } from "./peerManager";
 import type { ShelleyGenesisConfig } from "../types/ShelleyGenesisTypes";
@@ -116,7 +116,8 @@ export class PeerClient implements IPeerClient {
     readonly peerSharingClient: PeerSharingClient;
     readonly config: GerolamoConfig;
     peerSlotNumber: number | null;
-    private cookieCounter: number;
+    private readonly keepAliveGate = new KeepAliveGate();
+    private lastKeepAliveReplyAt = Date.now();
     private keepAliveInterval: NodeJS.Timeout | null;
     private transportSocket?: Socket;
     private terminated = false;
@@ -268,7 +269,6 @@ export class PeerClient implements IPeerClient {
         // the library client above answers from the shared mempool. A second handler on the same
         // mini-protocol replied too (2026-09-10 05:00 UTC, once MsgInit made peers ask): duplicate
         // replies, and every peer reset the connection within 30 s on both preview nodes.
-        this.cookieCounter = 0;
         this.peerSlotNumber = null;
         this.keepAliveInterval = null;
 
@@ -298,6 +298,14 @@ export class PeerClient implements IPeerClient {
         });
         this.keepAliveClient.on("error", (err) => {
             logger.error(`KeepAliveClient error for peer ${this.peerId}:`, err);
+        });
+        this.keepAliveClient.on("response", (msg: any) => {
+            const cookie = Number(msg?.cookie);
+            if (!this.keepAliveGate.response(cookie)) {
+                this.terminate(`keep-alive cookie mismatch (response ${cookie}, expected ${this.keepAliveGate.pending ?? "none"})`);
+                return;
+            }
+            this.lastKeepAliveReplyAt = Date.now();
         });
 
         this.txSubmitClient.on("requestTxs", (_requestTxs) => {
@@ -793,7 +801,7 @@ export class PeerClient implements IPeerClient {
         if (settings().traceTxSubmission) logger.mempool(`tx-submission ← ${this.peerId}: ${Buffer.from(chunk).toString("hex").slice(0, 120)}`);
         for (const m of parseTxSubmissionMessages(chunk)) {
             if (m.kind === "requestTxIds") void this.answerTxIdRequest({ blocking: m.blocking, knownTxCount: m.ack, requestedTxCount: m.req });
-            else if (m.kind === "requestTxs") void this.answerTxRequest(m.ids);
+            else if (m.kind === "requestTxs") void this.answerTxRequest(m.ids, m.eras);
         }
     }
 
@@ -803,6 +811,10 @@ export class PeerClient implements IPeerClient {
         if (!this.txIdsRequestedLogged) { this.txIdsRequestedLogged = true; logger.mempool(`Peer ${this.peerId} pulls transaction ids from our mempool`); }
         const ack = Number(req.knownTxCount), wanted = Number(req.requestedTxCount);
         if (settings().traceTxSubmission) logger.mempool(`tx-submission request from ${this.peerId}: blocking=${req.blocking} ack=${ack} req=${wanted}`);
+        if (ack > this.announced.outstanding) {
+            this.terminate(`tx-submission acknowledged ${ack} ids with only ${this.announced.outstanding} outstanding`);
+            return;
+        }
         this.announced.acknowledge(ack);
         const fresh = async () => {
             const list = await this.sharedMempool.getTxHashesAndSizes();
@@ -816,7 +828,7 @@ export class PeerClient implements IPeerClient {
             candidates = await fresh();
         }
         if (this.terminated) return;
-        const response = candidates.slice(0, wanted);
+        const response = candidates.slice(0, Math.max(0, Math.min(wanted, 10 - this.announced.outstanding)));
         this.announced.announce(response.map((e) => Buffer.from(e.hash).toString("hex")));
         try {
             const bytes = encodeReplyTxIds(hfcEraIndexNow(), response);
@@ -828,13 +840,15 @@ export class PeerClient implements IPeerClient {
     }
 
     /** MsgRequestTxs → MsgReplyTxs = [3, [[eraIndex, #6.24(txBytes)]…]] from the shared mempool. */
-    private async answerTxRequest(ids: Uint8Array[]): Promise<void> {
+    private async answerTxRequest(ids: Uint8Array[], eras?: Array<number | null>): Promise<void> {
         if (this.terminated) return;
         if (settings().traceTxSubmission) logger.mempool(`tx-submission request for ${ids.length} tx(s) from ${this.peerId}`);
         let txs: Array<{ hash: any; bytes: Uint8Array }> = [];
         try { txs = (await this.sharedMempool.getTxs(ids as any)) as any; } catch (err) { logger.warn(`tx-submission: mempool lookup failed for ${this.peerId}: ${err instanceof Error ? err.message : String(err)}`); }
         try {
-            const bytes = encodeReplyTxs(hfcEraIndexNow(), txs.map((t) => t.bytes));
+            const eraByHash = new Map(ids.map((h, i) => [toHex(h), eras?.[i] ?? null]));
+            const fallbackEra = hfcEraIndexNow();
+            const bytes = encodeReplyTxsWithEras(txs.map((t) => ({ era: eraByHash.get(toHex(hashBytes(t.hash))) ?? fallbackEra, bytes: t.bytes })));
             if (settings().traceTxSubmission) logger.mempool(`tx-submission → ${this.peerId}: ${txs.length} tx(s), ${bytes.length} bytes`);
             this.mplexer.send(bytes, { hasAgency: true, protocol: MiniProtocol.TxSubmission });
         } catch (err) {
@@ -1070,29 +1084,26 @@ export class PeerClient implements IPeerClient {
         // Bug 395: an unanswered keep-alive means a dead bearer even when the socket still looks open
         // (half-open TCP over VPN/NAT); close it like cardano-node does so the governor reconnects.
         const timeoutMs = keepAliveTimeoutMs();
-        let lastReplyAt = Date.now();
         let lastTickAt = Date.now();
         const tick = () => {
             if (this.terminated) return;
             const now = Date.now();
-            const verdict = keepAliveVerdict({ now, lastReplyAt, lastTickAt, intervalMs: interval, timeoutMs });
+            const verdict = keepAliveVerdict({ now, lastReplyAt: this.lastKeepAliveReplyAt, lastTickAt, intervalMs: interval, timeoutMs });
             lastTickAt = now;
             if (verdict === "overdue") {
-                const reason = `keep-alive reply overdue (${Math.round((now - lastReplyAt) / 1000)} s without one)`;
+                const reason = `keep-alive reply overdue (${Math.round((now - this.lastKeepAliveReplyAt) / 1000)} s without one)`;
                 logger.warn(`peer ${this.peerKey}: ${reason}; closing the connection`);
                 this.terminate(reason);
                 return;
             }
-            this.cookieCounter = (this.cookieCounter + 1) % 65536;
+            const cookie = this.keepAliveGate.next();
+            if (cookie === null) return; // one request in flight: wait for its matching cookie response
             logger.debug(
                 `Sending keepAliveRequest cookie for peer ${this.peerId}:`,
-                this.cookieCounter,
+                cookie,
             );
             try {
-                this.keepAliveClient.request(this.cookieCounter).then(
-                    () => { lastReplyAt = Date.now(); },
-                    () => { /* terminated */ },
-                );
+                this.keepAliveClient.request(cookie).catch(() => { /* terminated */ });
             } catch (err) {
                 logger.error(
                     `keepAlive request failed for ${this.peerId}:`,

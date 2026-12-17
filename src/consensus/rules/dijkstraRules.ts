@@ -29,7 +29,7 @@ import { Cbor, LazyCborArray } from "@harmoniclabs/cbor";
 import type { ResolvedUtxo } from "./resolvedUtxo";
 import { utxoRefOf } from "./resolvedUtxo";
 import { addAll, addUnit, unitsOf, type UnitMap } from "./value";
-import { certDepositsAndRefunds, rationalOf, rewardAccountKey, type Rational, type RuleSink } from "./ledgerChecks";
+import { certDepositsAndRefunds, rewardAccountKey, type RuleSink } from "./ledgerChecks";
 
 export const DIJKSTRA_ERA = 8;
 export const isDijkstraEra = (era: number | bigint): boolean => Number(era) >= DIJKSTRA_ERA;
@@ -136,10 +136,6 @@ export interface DijkstraTxCheckInput {
     /** Are the balances exact (strict rules), and why not. */
     strict: boolean;
     why?: string;
-    /** CIP-23 minimum pool margin from protocol params (null/absent: no floor). */
-    minPoolMargin?: Rational | null;
-    /** False for a phase-2-invalid tx: cert effects (and the margin floor) are valid-only. */
-    isValid?: boolean;
     /** Spent input refs (for the Plutus V4 spend/reference overlap rule). */
     spendRefs?: readonly string[];
     /** Does the top-level tx run a Plutus V4 script? */
@@ -191,15 +187,8 @@ export function checkDijkstraTx(sink: RuleSink, t: DijkstraTxCheckInput): void {
     const crAddr = body?.collateralReturn?.address;
     if (body?.collateralReturn && (String(crAddr?.type ?? "").toLowerCase() === "pointer" || String(crAddr?.stakeCreds?.type ?? "").toLowerCase() === "pointer"))
         sink.failures.push("PtrPresentInCollateralReturn: the collateral return address carries a stake pointer");
-    // CERTS CIP-23: pool registration/update margin >= protocol minPoolMargin (valid txs only, as ENTITIES)
-    if (t.isValid !== false && t.minPoolMargin && t.minPoolMargin.num > 0n) {
-        const min = t.minPoolMargin;
-        for (const b of [body, ...subs]) for (const c of (b?.certs ?? []) as any[]) {
-            if (Number(c?.certType) !== 3) continue;
-            const m = rationalOf(c?.poolParams?.margin) ?? { num: 0n, den: 1n };
-            if (m.num * min.den < min.num * m.den) sink.failures.push(`PoolMarginTooLow: pool ${hex(c?.poolParams?.operator).slice(0, 12)}… margin ${m.num}/${m.den} is below minPoolMargin ${min.num}/${min.den}`);
-        }
-    }
+    // CERTS CIP-23: Dijkstra PV12 accepts pool registrations/updates below minPoolMargin; the reward
+    // calculation clamps the effective margin to max(declared, minPoolMargin) (cardano-ledger #6197).
     // Dijkstra ScriptContextConstructionError: a spent input cannot also be a reference input of a
     // level running a Plutus V4 script (Dingo validateDijkstraPlutusV4ReferenceInputOverlap).
     const overlapOf = (sb: any, spent: readonly string[]): string | null => {

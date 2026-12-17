@@ -485,8 +485,6 @@ export function evaluateTxRules(tx: TxRuleInput): TxRuleOutcome {
             legacyMode: plutusLegacyMode(req.scriptHashes, plutusLanguages),
             strict: balancesStrict,
             why: tx.exactness?.why,
-            minPoolMargin: rationalOf(tx.params.raw?.min_pool_margin),
-            isValid: tx.isValid !== false,
             spendRefs: refs,
             neededV4: [...req.scriptHashes].some((h) => plutusLanguages.get(h) === 4),
         });

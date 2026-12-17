@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { MultiEraBlock } from "@harmoniclabs/cardano-ledger-ts";
 import { Address, Credential, CredentialType, PubKeyHash, ValidatorHash, Value } from "@harmoniclabs/cardano-ledger-ts";
 import { blake2b_224 } from "@harmoniclabs/crypto";
 import { DataConstr, hashData } from "@harmoniclabs/plutus-data";
@@ -49,19 +51,24 @@ describe("Dijkstra CIP-23 pool margin floor", () => {
         baseInput(body(margin), {}, resolved(), { params: params(minPoolMargin === undefined ? {} : { min_pool_margin: minPoolMargin }), isValid }),
     );
 
-    test("pool registration below minPoolMargin fails (CIP-23)", () => {
+    test("pool registration below minPoolMargin is accepted at PV12 (clamped in rewards, not CERTS)", () => {
+        // cardano-ledger #6197: Dijkstra accepts below-floor registrations/updates; the reward
+        // calculation uses max(declared margin, minPoolMargin) (rewards.test.ts).
         const r = run({ num: 0n, den: 1n }, "3/200");
-        expect(r.failures.some((f) => f.startsWith("PoolMarginTooLow"))).toBe(true);
+        expect(r.failures.some((f) => f.startsWith("PoolMarginTooLow"))).toBe(false);
     });
-    test("margin at or above the floor passes", () => {
-        expect(run({ num: 3n, den: 200n }, "3/200").failures.some((f) => f.startsWith("PoolMarginTooLow"))).toBe(false);
-        expect(run({ num: 1n, den: 10n }, "3/200").failures.some((f) => f.startsWith("PoolMarginTooLow"))).toBe(false);
-    });
-    test("no minPoolMargin parameter: no floor", () => {
-        expect(run({ num: 0n, den: 1n }, undefined).failures.some((f) => f.startsWith("PoolMarginTooLow"))).toBe(false);
-    });
-    test("phase-2-invalid tx skips the cert margin floor (ENTITIES valid-only, as Dingo)", () => {
-        expect(run({ num: 0n, den: 1n }, "3/200", false).failures.some((f) => f.startsWith("PoolMarginTooLow"))).toBe(false);
+    test("Musashi block 194900: pool registration margin 0/1 passes with minPoolMargin 3/200", () => {
+        const hex = readFileSync(new URL("../__fixtures__/dijkstra/musashi-block-194900.hex", import.meta.url), "utf8").trim();
+        const m: any = MultiEraBlock.fromCbor(new Uint8Array(Buffer.from(hex, "hex")));
+        const body = m.block.transactionBodies[0];
+        const cert = (body.certs as any[]).find((c) => Number(c?.certType) === 3);
+        expect(cert.poolParams.operator.toString()).toBe("56502e90973b3d4eee168452592b0f85bd3bfb1a9156c257353f7ef0");
+        expect(`${cert.poolParams.margin.num}/${cert.poolParams.margin.den}`).toBe("0/1");
+        const r = evaluateTxRules(baseInput(body, m.block.transactionWitnessSets?.[0] ?? {}, resolved(), {
+            params: params({ min_pool_margin: "3/200" }),
+            slot: 194900n,
+        }));
+        expect(r.failures.some((f) => f.startsWith("PoolMarginTooLow"))).toBe(false);
     });
 });
 

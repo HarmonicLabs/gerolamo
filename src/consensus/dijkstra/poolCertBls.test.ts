@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { Cbor, CborArray, CborBytes, CborMap, CborSimple, CborTag, CborUInt } from "@harmoniclabs/cbor";
+import { MultiEraBlock } from "@harmoniclabs/cardano-ledger-ts";
 import { decodeGovTx } from "../governance/govTxDecode";
 import { scanTxBody } from "../../ledger/certScan";
 
@@ -30,6 +32,18 @@ describe("pool registration with a BLS key (bug 424)", () => {
             expect(m.poolReg!.metadataHashLen).toBeNull();
         });
     }
+    test("Musashi block 194519: pool registration bls_key is the uncompressed [192, 96] pair", () => {
+        // cardano-base's BLS12381MinSigDSIGN encodes the G2 key and G1 PoP uncompressed
+        // (SerializedPointSize: 192 and 96 bytes), not the 96/48 CDDL sizes.
+        const hex = readFileSync(new URL("../__fixtures__/dijkstra/musashi-block-194519.hex", import.meta.url), "utf8").trim();
+        const m: any = MultiEraBlock.fromCbor(new Uint8Array(Buffer.from(hex, "hex")));
+        const certs = m.block.transactionBodies.flatMap((tx: any) => [...(tx.certs ?? [])]).filter((c: any) => c.certType === 3);
+        expect(certs.length).toBe(2);
+        for (const c of certs) {
+            expect(c.blsKey.publicKey.length).toBe(192);
+            expect(c.blsKey.possessionProof.length).toBe(96);
+        }
+    });
     test("certScan: the BLS key joins the PoolParams encoding, a nil does not", () => {
         const plain = scanTxBody(body(cert([]))).pools[0]!;
         const withNil = scanTxBody(body(cert([new CborSimple(null)]))).pools[0]!;

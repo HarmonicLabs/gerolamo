@@ -2528,7 +2528,13 @@ export class ConsensusOrchestrator {
                         expectedPrev = prevHex;
                         expectedPrevSlot = parentSlot;
                     } else {
-                        this.terminateMalicious(peer, `header at slot ${parsedHeader.slot} does not advance past its parent at slot ${expectedPrevSlot}`);
+                        // Not proof of malice (2026-12-17 10:11Z: a same-slot fork at 205935994 marked our
+                        // relay rnode1 and a public peer malicious because the fork parent could not be
+                        // adopted): restart the peer's ChainSync from our DB tip instead of banning it.
+                        logger.warn(`Primary ${peerKey}: header at slot ${parsedHeader.slot} at or before our tip ${expectedPrevSlot} (parent ${prevHex.slice(0, 12)}… slot ${parentSlot ?? "unknown"}) cannot be adopted; restarting its ChainSync from the DB tip`);
+                        this.lastAccepted = null;
+                        void peer.restartChainSync("header at or before our tip on a fork", 3_000);
+                        return;
                     }
                 }
                 if (expectedPrev && parsedHeader.prevHashHex.toLowerCase() !== expectedPrev.toLowerCase()) {

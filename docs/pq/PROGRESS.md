@@ -6,7 +6,7 @@ Plan: `docs/pq/PLAN.md`
 | Phase | Status | Notes |
 | --- | --- | --- |
 | 0 Spec pin + conformance matrix | done | Conformance contract in PLAN.md §2; Dingo #7792 open; pins dingo `a44c5f9a`, gouroboros `ab1345fc`, bursa `84217129` |
-| 1 PQ primitives (+ KATs) | todo | options: noble / Bun native / WASM (go-fn-dsa, lav-go) |
+| 1 PQ primitives (+ KATs) | partial (spike) | verify/sign for all five schemes; KATs green; see Phase 1 notes below |
 | 2 `src/pq/object.ts` CIP-0206 codec | todo | |
 | 3 genesis `pqCrypto` gate | todo | |
 | 4 pool keys / opcert / KES | todo | |
@@ -16,5 +16,18 @@ Plan: `docs/pq/PLAN.md`
 | 8 measurement + conformance report | todo | |
 | 9 Leios votes (defer) | todo | only with Leios on Gerolamo |
 
+## Phase 1 notes (spike)
+Implemented in `src/pq/schemes/` behind `SignatureScheme` / `KESPrimitive` (`types.ts`):
+- **ML-DSA-44/65/87, SLH-DSA-SHA2-128s**: `@noble/post-quantum@0.8.0` (MIT, added to `package.json`/`bun.lock`), deterministic signing (`extraEntropy:false`), sign works and verifies. Noble ML-DSA takes a 32-byte FIPS 204 seed; gouroboros takes an expanded private-key seed (`mldsa.PrivateKeySize`) — reconcile before seed-based tooling/opcert.
+- **FN-DSA-512, Sum6KES-FN-DSA (plain + hashed compact), LaV-128-FS**: Go 1.27.4 wasm (`src/pq/go/` → `src/pq/impl/pqgo.wasm`). FN-DSA is `github.com/pornin/go-fn-dsa v0.3.0` (public domain / Unlicense); KES tree and Lav128FS are copied from gouroboros pq-prototype (`src/pq/go/internal/lav`, 0BSD/Apache/MIT license files retained); `wasm_exec.js` is Go BSD-3. Rebuild: `cd src/pq/go && GOOS=js GOARCH=wasm go build -ldflags='-s -w' -o ../impl/pqgo.wasm .`. FN-DSA key generation is seed-deterministic and signing works but is randomized (FIPS 206 draft), so KATs assert golden signatures verify and KES deterministic fields (leaf key + sibling hashes after the 666-byte leaf signature) match byte-for-byte. Sum6KES is stateless `sign(seed, period, msg)` over BLAKE2b-256 (`@harmoniclabs/crypto`, existing dep) + FN-DSA leaf; secret-key evolution/serialization is not implemented yet (Phase 4).
+- **LaV-128-FS**: proving works with fixed/random 32-byte coins; public keys and outputs match the C reference KATs; first Lav128FS proof encoding pinned. Experimental/unaudited per PLAN.
+- **Tests**: `bun test ./src/pq --timeout 30000` → 13 pass / 201 expect calls / 5 files; `bun x tsc --noEmit -p tsconfig.json` clean. Tested CIP-0206 verification booleans (10 ML-DSA + 3 SLH-DSA), all three LaV C KATs, classical Sum6KES Ed25519 vectors (gouroboros conformance), and generated FN-DSA / PQ-KES / LaV vectors. Not yet wired: CIP-0206 encoding (8), rejection (8), and 3 failure vectors need Phase 2 object codec.
+
+Vector sources (gouroboros `pq-prototype` re-pinned at `36ecdedd46cb410e746979102d5c5b633120c0a3`; PLAN pin `ab1345fc` has moved):
+- `pqcrypto/testdata/cip0206-test-vectors.json` (CIP repo commit `9b02c3e5`) sha256 `3239cfef5469e1c8420dcaf8a2e383ae54215c02b776ed4ce4a3093999ce629d`
+- `internal/lav/testdata/lav-kats.rsp` sha256 `2e592aca65891e0ead5f18b2c2b43e1f935bee2efff0f03a918fc53593791085`
+- `internal/test/conformance/kes_vectors.json` sha256 `b72d6afdb74a1838ce5980d6ec31d79084bad414d5f1c8f590cffb0eac3289da`
+- `src/pq/__vectors__/pq-kats.json` (generated from gouroboros `kes` / `internal/lav` + go-fn-dsa v0.3.0) sha256 `6e0c12feab98335ff18525f27d6aede3fa0bf92343b68b2745778b5d67c3330a`
+
 ## Next action
-Phase 1 spike: pick implementations for ML-DSA-44, SLH-DSA-SHA2-128s, FN-DSA-512, LaV-128-FS and Sum6KES-FN-DSA; wire known-answer vectors from gouroboros `pq-prototype`.
+Phase 2: `src/pq/object.ts` CIP-0206 versioned object codec + encoding/rejection/failure vectors. Later Phase 4 adds KES key evolution and secret-key serialization.

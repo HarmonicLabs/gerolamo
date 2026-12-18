@@ -136,3 +136,15 @@ Host `bakon@192.168.1.190`; fresh dir `~/gerolamo/musashi-run7` (API `3090`, n2n
 - Unit coverage: `src/consensus/rules/dijkstraAuditHigh.test.ts` decodes `musashi-block-194900.hex`, checks pool `56502e…` margin `0/1`, and asserts no `PoolMarginTooLow` under `min_pool_margin` `3/200`.
 
 D3 status: **slot-194,900 pool-margin false positive fixed, still not at network tip** (measured 2026-12-17 23:31-23:42 UTC at HEAD `835003e` + fix) — sync now applies Dijkstra blocks from epoch 9 through slot 200,115 (10,047 blocks, era Dijkstra) and halts at slot 201,226 on a missing vkey witness (`85fa8716763b…`).
+
+## Re-run 2026-12-18 00:57:40-01:14:01 UTC (HEAD `75a02f3`, Dijkstra pool owner-witness fix)
+
+Host `bakon@192.168.1.190`; fresh dir `~/gerolamo/musashi-run8` (API `3090`, n2n `3091`, role `relay`, `syncFromGenesis:true`, both `ExperimentalHardForksEnabled` and `experimentalHardForksEnabled`, peer from `src/config/musashi/topology.json`). Repo `src/`, `package.json`, `bun.lock`, `tsconfig.json`, `vendor/`, `patches/` synced into `~/gerolamo/node`. Log: `~/gerolamo/musashi-run8/run.log`; metrics snapshot `~/gerolamo/musashi-run8/metrics.json`.
+
+- Sync timeline: epoch 9 / Dijkstra boundary reached at 01:08:56 UTC; passed slot 201,226 with `missing vkey witness = 0` (`Body rule report` only `POOL BLS proof-of-possession not verified yet (bug 428)` warnings through slot 199,075), then continued through epoch 10.
+- Final `/metrics` at 01:13:46 UTC (uptime 966 s): `tipSlot:"219741"`, `sync.blocksApplied:10902`, `epoch:10`, `era:8` (Dijkstra), `utxoCount:11034`, `sync.halted:null`, `sync.bodyValidation:"strict"`, 8 validation workers, 7 hot peers (peer tip 1,300,397), `peerTipSlot:"1300397"`.
+- Counts over the run: `Header validation FAILED = 0`, `Header validation failed = 0`, `Header leader rule failed = 0`, `invalid bls_key = 0`, `PoolMarginTooLow = 0`, `missing vkey witness = 0`, `SYNC HALTED = 0`.
+- Run window was extended past 5-8 min because the first epochs were slow (at 468 s tip was only 95,942 / epoch 4; it passed 201,226 and reached 211,654 by 686 s). No blocker observed through tip 219,741 (still advancing when stopped). Non-blocking observations: 1,175 `MiniBF block ... not decodable: cbor: read past end` warnings for Dijkstra blocks (forward-index/MiniBF path, sync continued), plus occasional keepalive timeouts and primary ChainSync restarts ("headers past our tip ... do not chain").
+- SIGTERM stopped at 01:14:01 UTC (`Shutdown complete`); ports 3090/3091 free.
+
+D3 status: **slot-201,226 owner-witness false positive fixed, still not at network tip** (measured 2026-12-18 00:57-01:14 UTC at HEAD `75a02f3`) — sync passed 201,226 and reached tip 219,741 / epoch 10 / era Dijkstra (10,902 blocks, 0 validation failures, no halt); no next sync blocker observed in this run, though non-blocking MiniBF block-decode warnings appear for Dijkstra blocks.

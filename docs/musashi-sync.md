@@ -148,3 +148,15 @@ Host `bakon@192.168.1.190`; fresh dir `~/gerolamo/musashi-run8` (API `3090`, n2n
 - SIGTERM stopped at 01:14:01 UTC (`Shutdown complete`); ports 3090/3091 free.
 
 D3 status: **slot-201,226 owner-witness false positive fixed, still not at network tip** (measured 2026-12-18 00:57-01:14 UTC at HEAD `75a02f3`) — sync passed 201,226 and reached tip 219,741 / epoch 10 / era Dijkstra (10,902 blocks, 0 validation failures, no halt); no next sync blocker observed in this run, though non-blocking MiniBF block-decode warnings appear for Dijkstra blocks.
+
+## Re-run 2026-12-18 07:11:40-07:53:39 UTC (HEAD `0c72d90`, longer window past epoch 10)
+
+Host `bakon@192.168.1.190`; fresh dir `~/gerolamo/musashi-run9` (API `3100`, n2n `3101`, role `relay`, `syncFromGenesis:true`, both `ExperimentalHardForksEnabled` and `experimentalHardForksEnabled`, peer from `src/config/musashi/topology.json`). Repo `src/`, `package.json`, `bun.lock`, `tsconfig.json`, `vendor/`, `patches/` synced into `~/gerolamo/node`. Log: `~/gerolamo/musashi-run9/run.log`; metrics snapshot `~/gerolamo/musashi-run9/metrics-final.json`.
+
+- Sync timeline (~42 min window, 8 validation workers, strict body validation): epoch 10 at 07:25:14 UTC; epoch 11 at 07:36:35 UTC; `Epoch 12 begins` logged at 07:36:55 UTC; halted on the epoch-12 block at 07:36:56 UTC. Passed the previous run's tip 219,741 and continued through epoch 10 into epoch 11.
+- Final `/metrics` at 07:53:19 UTC (uptime 2499 s): `tipSlot:"258796"`, `sync.blocksApplied:12505`, `epoch:11`, `era:8` (Dijkstra), `sync.halted` at slot `259281`, `sync.bodyValidation:"strict"`; latest applied block `258796` hash `4c430d0875acc07963e9c0b5557f261a0c624469f3c46d82597fbd61f1883c0b`.
+- New blocker: strict body validation failed at slot 259,281 (hash `abd83aa833e5d584bba49dd8b0b846be39ccff53f2bc6209a1c5e23ab7c7548d`, era 8, 68 tx, params=epoch 12): `tx[10]: spends 1 input(s) not in the UTxO set: 52d502fa481ec653761707d334078a0f758f13f5c4e51729f9fff09ae644b9d8:0`. Offending block saved at `~/gerolamo/node/logs/failed-block-259281.hex` (178,744 bytes, sha256 `307caac026243b4c8626e91e8a38bef912dd7cc342900e568ce3b31837bca8a0`).
+- Counts over the run: `Header validation FAILED = 0`, `Header validation failed = 0`, `Header leader rule failed = 0`, `invalid bls_key = 0`, `PoolMarginTooLow = 0`, `missing vkey witness = 0`, `SYNC HALTED = 1`, body-validation failure events = 1. Non-blocking: 2,778 `MiniBF block ... not decodable: cbor: read past end` warnings, 13 `Epoch 12 nonce not derivable yet` warnings, occasional keepalive timeouts and primary failover.
+- SIGTERM stopped at 07:53:39 UTC (`Shutdown complete`); ports 3100/3101 free.
+
+D3 status: **passed epoch 10, halted at the epoch-12 boundary on a missing UTxO input** (measured 2026-12-18 07:11-07:53 UTC at HEAD `0c72d90`) — sync reached applied tip 258,796 / epoch 11 / era Dijkstra (12,505 blocks, 0 header failures) and halted at block 259,281 (`tx[10]` spends missing input `52d502fa…:0`, saved at `~/gerolamo/node/logs/failed-block-259281.hex`); still not at network tip.

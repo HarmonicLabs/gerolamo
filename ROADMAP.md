@@ -54,7 +54,7 @@ Goal: the producer forges its first mainnet block and peers adopt it; everything
 | C3 | Epoch 675 boundary watch (2026-12-20 21:44Z): nonce 675 derived, `leaderSlotsKnown > 0`, first forged block adopted, tip advancing | `/metrics` + journal evidence, block visible in the chain | next |
 | C4 | Rollback plan exercised on paper: `systemctl start cnode` on `.110` restores the Haskell BP; relays re-dial | runbook in `docs/RUNBOOK_DUAL_BP.md` | done (doc) |
 | C5 | Producer hardening: KES expiry per-slot guard, `producer-state.json` mandatory (one-block-per-slot across restarts), opcert rotation before 2027-02-16 | code + test; rotation runbook `docs/RUNBOOK_KES_ROTATION.md` | next |
-| C6 | Monitoring/alerting: tip lag, peer tiers, `halted`, mirror-failures counter, nonce check, KES expiry, equivocation | alerts documented + metrics exposed | next |
+| C6 | Monitoring/alerting: tip lag, peer tiers, `halted`, mirror-failures counter, nonce check, KES expiry, equivocation | alerts documented in docs/MONITORING.md; metrics exposed | done 2026-12-18 |
 | C7 | First-block soak: 7 days of a produced block per epoch-window handled; no equivocation; no header rejections | journal + chain evidence | after C3 |
 | C8 | AOT reproducibility: pin the Bun canary version used for the AOT build | `scripts/build-aot.sh` pins canary sha256, build id recorded (e4d60e9; built on .190: 1,736 modules, build id `9d48fefcfdbe8ab18da7bc64cc8f5bb0`) | done 2026-12-18 |
 

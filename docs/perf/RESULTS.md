@@ -60,3 +60,13 @@ uptime, dominated by block-store I/O and idle gaps. The B1 sync-profile referenc
 (docs/PERF_MAINNET.md) is per 13.8k blocks synced: deliver 21.6 s, ldgflush 9.3 s,
 ranges 5.9 s, nonce 3.0 s. A from-genesis/checkpoint sync must be measured with
 `benchmark-sync.ts` again while blocks are actively applying (`appliedDelta/elapsedSec`).
+
+## 2026-12-18 — B6 regression guard: `bun run bench`
+
+First run of `bun run bench` (now `scripts/bench.ts` → `scripts/benchmark-sync.ts` + `scripts/mempool-bench.ts`) from the dev host against the mainnet producer `http://192.168.1.180:3030`:
+
+- sync: 30.31 s at tip, slot 206,020,783 → 206,020,912 (tipDelta 129, 4.26 slots/s), `blocksApplied` 3279 → 3285 (+6), `halted: null`
+- mempool: admitted 199/200 after warm-up, p50 **0.91 ms**, p90 **1.56 ms**, max 2.59 ms, worst event-loop stall 1.3 ms; revalidated 200 in 26.0 ms (0.13 ms/tx), worst stall 7.6 ms
+- raw: `docs/perf/results/2026-12-18-0946-bench.txt`; command: `bun run bench --url http://192.168.1.180:3030`
+
+Baseline deltas vs 2026-12-16 (`mempool-bench --n 200 --workers 1` p50 0.93 ms, p90 1.35 ms; `benchmark-sync` at tip): p50 -0.02 ms (0.91), p90 +0.21 ms (1.56) — within run-to-run noise; sync rate 4.26 slots/s at tip vs 49/30.056 s = 1.63 slots/s measured on the 16th (busy block production vs idle tip), not a like-for-like delta.

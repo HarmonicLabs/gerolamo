@@ -160,3 +160,10 @@ Host `bakon@192.168.1.190`; fresh dir `~/gerolamo/musashi-run9` (API `3100`, n2n
 - SIGTERM stopped at 07:53:39 UTC (`Shutdown complete`); ports 3100/3101 free.
 
 D3 status: **passed epoch 10, halted at the epoch-12 boundary on a missing UTxO input** (measured 2026-12-18 07:11-07:53 UTC at HEAD `0c72d90`) — sync reached applied tip 258,796 / epoch 11 / era Dijkstra (12,505 blocks, 0 header failures) and halted at block 259,281 (`tx[10]` spends missing input `52d502fa…:0`, saved at `~/gerolamo/node/logs/failed-block-259281.hex`); still not at network tip.
+
+### Trace of the 259,281 missing UTxO (2026-12-18, HEAD 88daad3)
+
+- Root cause: **Leios CIP-0164 certified Endorser Block (EB) closure output**, not a top-level or sub-tx output. All 68 txs in 259,281 have no key 23 (sub-tx) body; `52d502fa481e` byte-search over immutable + volatile blocks = 0 hits; 41 of 68 inputs come from earlier RB outputs, 26 from same-block txs, only `tx[10]`'s is unaccounted for.
+- Evidence: the only certified block in chain is slot 259,272 (`7cf9ed50…`, body 0 txs, `leiosCertificate`), whose parent RB 259,245 announced EB `eb3894af44854c5d…`/704 bytes; 259,281 is the next RB and immediately spends that EB closure's output.
+- Gap: `src/consensus/BlockApplication.ts:49` reads `getShelleyTxBodies` (RB `transactionBodies`) only; no `leiosCertificate`/EB-closure branch, so EB closure outputs never reach `src/db.ts:2444-2455` (`upsertUtxoRow`).
+- Not fixed; needs Leios EB closure decoding + application in BlockApplication (next Musashi/Leios scope item).

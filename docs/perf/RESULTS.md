@@ -70,3 +70,7 @@ First run of `bun run bench` (now `scripts/bench.ts` → `scripts/benchmark-sync
 - raw: `docs/perf/results/2026-12-18-0946-bench.txt`; command: `bun run bench --url http://192.168.1.180:3030`
 
 Baseline deltas vs 2026-12-16 (`mempool-bench --n 200 --workers 1` p50 0.93 ms, p90 1.35 ms; `benchmark-sync` at tip): p50 -0.02 ms (0.91), p90 +0.21 ms (1.56) — within run-to-run noise; sync rate 4.26 slots/s at tip vs 49/30.056 s = 1.63 slots/s measured on the 16th (busy block production vs idle tip), not a like-for-like delta.
+
+## 2026-12-18 — B5 live verify after LMDB mmap trim (dea371a)
+
+Mainnet producer on `.180` restarted on AOT build `97101d57380db14270b2237d8ed19991` (binary sha `ae9150f9…`, built from HEAD via `scripts/build-aot.sh`, canary sha256 pin refreshed to `2511adf2…`): startup to serving ~88 s; after restart `/metrics.process.rssBytes` **1.33–1.5 GB** (was 10.33 GB, of which 9.05 GB LMDB file mmap — `docs/perf/RSS_BREAKDOWN.md`), `cpuPercent` 0.3–5.7 % bursts, tip advancing (206,066,702 → 206,066,805), `blocksApplied` 12, `halted: null`, `role producer`, `dryRun: false`, `leaderSlotsKnown: 1` (next leader slot 206,631,606), `nonceStartCheck: skipped` ("epoch-1 has no replayable start row"). CPU target (< 2x cardano-node baseline 0.9 %) still above (mean ~2–3 %); sync-rate stability not re-measured here.

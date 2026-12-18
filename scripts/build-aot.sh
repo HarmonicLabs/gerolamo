@@ -3,7 +3,7 @@
 # The canary tag is rolling, so the pin is the zip's sha256 (pinned 2026-12-18).
 # Usage: scripts/build-aot.sh [outfile, default dist/gerolamo-aot]
 set -euo pipefail
-BUN_CANARY_SHA256=a8c03638f3c64c726059b659c050df9a670a6f2f35995059bf63a451e4a438cf
+BUN_CANARY_SHA256=2511adf21df38450bdbaa7d575125f848bc19e8ae5f2d15e80ac4d9b45bdbef1  # canary rolls - refresh from the release asset digest if the check fails
 out=${1:-dist/gerolamo-aot}
 tmp=$(mktemp -d)
 curl -fsSL https://github.com/oven-sh/bun/releases/download/canary/bun-linux-x64.zip -o "$tmp/bun.zip"

@@ -40,7 +40,7 @@ Goal: measured, repeatable profiles of the CPU and memory hot paths; regressions
 | B2 | Tooling usable: `scripts/benchmark-sync.ts`, `scripts/cpuprofile-top.ts`, `mempool-bench.ts`, `plutus-bench.ts`, `sync-race.mjs`; `bun --cpu-prof` on the node | runbook in docs + one measured run of each || done (`ca71387` runbook) |
 | B3 | CPU profile of the at-tip path (idle/steady) and of sync (`blk.apply`, `blk.validate`, `blk.rules.deliver`, `blk.ldgflush`, `rng.*`, `evolver`) | top-20 self/inclusive table saved under docs/perf/ || done (`ca71387` profiles under docs/perf/) |
 | B4 | RAM profile: RSS breakdown (chunk cache, LMDB, ledger maps, mempool, Mithril import), heap snapshot at tip and during sync | table + peak RSS; target <= cardano-node RSS at same chain point || done (`ca71387` at-tip RSS 4.9 GB, heap 2.1-2.8 GB) |
-| B5 | Targets set and met: at-tip CPU < 2x cardano-node, RSS <= 10 GB at mainnet tip, sync rate stable, startup (AOT) <= JIT | measured before/after per change | pending |
+| B5 | Targets set and met: at-tip CPU < 2x cardano-node, RSS <= 10 GB at mainnet tip, sync rate stable, startup (AOT) <= JIT | 2026-12-18: RSS 1.5 GB live after LMDB mmap trim (dea371a; was 10.3 GB), AOT startup ~88 s (build 97101d57); CPU 0.3-5.7 % bursts (~2-3 % mean vs 0.9 % baseline, not yet <2x); sync rate pending | partial |
 | B6 | Regression guard: `bun run bench` (benchmark-sync + mempool-bench) recorded in CI/evidence | `scripts/bench.ts` + `bun run bench`; raw stored docs/perf/results/2026-12-18-0946-bench.txt, baseline/deltas in docs/perf/RESULTS.md | done 2026-12-18 |
 
 ## Phase C - Ready for the first Gerolamo mainnet block

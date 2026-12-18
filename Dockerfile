@@ -19,17 +19,13 @@ WORKDIR /app
 # The AOT compiler only exists in Bun canary; the binary is built here and copied into the `aot` image.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl ca-certificates python3 \
- && curl -fsSL https://github.com/oven-sh/bun/releases/download/canary/bun-linux-x64.zip -o /tmp/bun.zip \
- && python3 -m zipfile -e /tmp/bun.zip /tmp \
- && chmod +x /tmp/bun-linux-x64/bun \
- && rm -f /tmp/bun.zip \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json bun.lock tsconfig.json ./
 COPY vendor ./vendor
 COPY src ./src
 COPY scripts ./scripts
-RUN /tmp/bun-linux-x64/bun build --compile --aot ./src/index.ts --outfile /app/gerolamo-aot --asset package.json
+RUN ./scripts/build-aot.sh /app/gerolamo-aot
 
 FROM oven/bun:1.4.2 AS image
 RUN apt-get update \

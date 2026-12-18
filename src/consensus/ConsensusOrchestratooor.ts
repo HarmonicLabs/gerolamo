@@ -11,7 +11,7 @@ import { prevHashOf } from "../storage/volatileStore";
 import { locateHeader } from "../storage/chunkFormat";
 import * as blockReads from "../storage/blockReads";
 import { comparePraos, preferByTieBreak, tieBreakInfoOf, vrfFlavorForEra } from "./tieBreak";
-import { getLedgerStore, ledgerAbortRange, ledgerAfterRange, ledgerBeginBlock, ledgerBoundaryPrune, ledgerGovReads, ledgerReturnStashedAvvm, ledgerStoreBroken, ledgerCommitBlock, ledgerDualVerify, ledgerFlushDiffs, ledgerRollbackTo, ledgerStoreMode } from "../ledger/nodeLedgerStore";
+import { getLedgerStore, ledgerAbortRange, ledgerAfterRange, ledgerBeginBlock, ledgerBoundaryPrune, ledgerGovReads, ledgerReturnStashedAvvm, ledgerStoreBroken, ledgerCommitBlock, ledgerDualVerify, ledgerFlushDiffs, ledgerRollbackTo, ledgerStoreMode, trimLedgerMmapCache } from "../ledger/nodeLedgerStore";
 import { sql } from "../sql";
 import { SerializedMutationQueue } from "./SerializedMutationQueue";
 import {
@@ -1345,6 +1345,12 @@ export class ConsensusOrchestrator {
         if (this.workerHeapTimer) return;
         this.workerHeapTimer = setInterval(async () => {
             try {
+                // LMDB maps the 17 GB ledger read-only; drop stale page-table entries (pages stay in the OS cache)
+                const rss0 = process.memoryUsage().rss;
+                if (trimLedgerMmapCache()) {
+                    const freed = rss0 - process.memoryUsage().rss;
+                    if (freed > 32 * 1024 ** 2) logger.info(`LMDB mmap trim: rss ${(rss0 / 2 ** 30).toFixed(2)} -> ${((rss0 - freed) / 2 ** 30).toFixed(2)} GiB`);
+                }
                 const heaps = await this.pool?.memory();
                 if (!heaps || heaps.length === 0) return;
                 this.lastWorkerHeaps = heaps.map((h) => h.heapUsed);

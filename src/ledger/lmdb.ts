@@ -12,7 +12,8 @@ import { settings } from "../config/settings";
 import { CString, dlopen, FFIType, ptr, toArrayBuffer, type Pointer } from "bun:ffi";
 /** Raw pointers travel as numbers; the FFI signatures want `Pointer`. */
 const P = (n: number): Pointer => n as unknown as Pointer;
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { join } from "node:path";
 
 const MDB_RDONLY = 0x20000;
 const MDB_NOTLS = 0x200000;
@@ -74,6 +75,20 @@ function check(rc: number, what: string): void {
 }
 
 const EMPTY_SCRATCH = new Uint8Array(1);
+
+/** libc madvise(MADV_DONTNEED); opened lazily so a platform without it degrades to a no-op. */
+type Madvise = (addr: Pointer, len: bigint, advice: number) => number;
+let madvise: Madvise | null | undefined;
+function madviseFn(): Madvise | null {
+    if (madvise === undefined) {
+        try {
+            madvise = dlopen("libc.so.6", {
+                madvise: { args: [FFIType.ptr, FFIType.u64, FFIType.int], returns: FFIType.int },
+            }).symbols.madvise as unknown as Madvise;
+        } catch { madvise = null; }
+    }
+    return madvise;
+}
 /** MDB_val is { size_t mv_size; void *mv_data } — 16 bytes on 64-bit. */
 class Val {
     readonly buf = new BigUint64Array(2);
@@ -128,6 +143,24 @@ export class LmdbEnv {
         const rc = lib.symbols.mdb_env_open(P(env), ptr(pathBuf), flags, 0o644);
         if (rc !== 0) { lib.symbols.mdb_env_close(P(env)); check(rc, `mdb_env_open ${path}`); }
         return new LmdbEnv(path, env, !!opts.readOnly);
+    }
+
+    /** Drop this process's page-table entries for the LMDB map; the file's pages stay in the OS cache and refault on read. */
+    dropCache(): void {
+        if (this.closed || process.platform !== "linux") return;
+        const fn = madviseFn();
+        if (!fn) return;
+        let full: string;
+        try { full = realpathSync(join(this.path, "data.mdb")); } catch { return; }
+        let maps: string;
+        try { maps = readFileSync("/proc/self/maps", "utf8"); } catch { return; }
+        for (const line of maps.split("\n")) {
+            const at = line.indexOf("/");
+            if (at < 0 || line.slice(at).trim() !== full) continue;
+            const [lo, hi] = line.split(" ")[0]!.split("-");
+            const start = parseInt(lo!, 16);
+            fn(P(start), BigInt(parseInt(hi!, 16) - start), 4); // MADV_DONTNEED = 4 on Linux
+        }
     }
 
     close(): void {

@@ -121,6 +121,12 @@ export async function ledgerGovDirect(fn: (g: GovWrites) => void): Promise<void>
     await store.applyDirectBeside(() => fn(gov!));
 }
 export function getLedgerStore(): LedgerStore | null { return store; }
+/** Linux best-effort trim: return the LMDB map's pages to the OS page cache (RSS falls, reads refault). */
+export function trimLedgerMmapCache(): boolean {
+    if (!store) return false;
+    store.env.dropCache();
+    return true;
+}
 
 export function resolveLedgerDir(config: { dbPath: string; ledgerDir?: string }): string | null {
     if (config.ledgerDir?.trim()) return config.ledgerDir.trim();

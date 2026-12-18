@@ -638,7 +638,7 @@ export async function evaluateShelleyBlockWithInputs(block: MultiEraBlock, ctx: 
                 }
                 const subSink = { failures: [] as string[], reports: [] as string[] };
                 checkValidityInterval(subSink, block.era, sb, ctx.slot);
-                const req = requiredWitnesses(sb, resolved);
+                const req = requiredWitnesses(sb, resolved, block.era);
                 const missingKeys = [...req.keyHashes].filter((k) => !proven.has(k));
                 if (missingKeys.length) subSink.failures.push(`missing vkey witness for ${missingKeys.length} key(s)`);
                 for (const f of subSink.failures) out.failures.push(`tx[${i}].sub[${j}]: ${f}`);

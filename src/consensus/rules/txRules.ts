@@ -338,7 +338,7 @@ export function evaluateTxRules(tx: TxRuleInput): TxRuleOutcome {
     if (body.network && String(body.network) !== wantNet) failures.push(`tx body network ${body.network} ≠ ${wantNet}`);
 
     // 8. witnesses: required keys ⊆ proven, bootstrap roots ⊆ proven roots, scripts provided + native scripts hold
-    const req = requiredWitnesses(body, tx.resolved);
+    const req = requiredWitnesses(body, tx.resolved, tx.era);
     // Dijkstra guards (key 14): key hashes are in `requiredSigners`; script guards need their script
     if (isDijkstraEra(era)) for (const g of (body.scriptGuards ?? []) as any[]) req.scriptHashes.add(hex(g.hash));
     for (const p of req.problems) reports.push(p);

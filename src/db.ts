@@ -2068,6 +2068,8 @@ export type TxIndexCtx = {
     txIndex: number;
     /** Chain height of the containing block (mb_tx.block_height). */
     blockHeight?: number | null;
+    /** Leios ValidateNone: fold without failing on missing consumed inputs (endorser block closure). */
+    validateNone?: boolean;
 };
 
 /** Parse address from packed tx_out JSON (best-effort). */
@@ -2245,8 +2247,8 @@ export async function loadSpentRows(db: SqlClient, inputRefs: string[], known?: 
     return out;
 }
 
-function assertInputsPresent(inputRefs: string[], rows: any[], txId: string): void {
-    if (!strictUtxoApply || rows.length === inputRefs.length) return;
+function assertInputsPresent(inputRefs: string[], rows: any[], txId: string, validateNone = false): void {
+    if (validateNone || !strictUtxoApply || rows.length === inputRefs.length) return;
     const have = new Set(rows.map((r) => String(Array.isArray(r) ? r[0] : r.utxo_ref)));
     const missing = inputRefs.filter((r) => !have.has(r));
     if (missing.length === 0) return;
@@ -2352,7 +2354,7 @@ export async function applyTransaction(
 
     if (inputRefs.length > 0) {
         const existingUtxos = await loadSpentRows(db, inputRefs, indexCtx?.knownInputs);
-        assertInputsPresent(inputRefs, existingUtxos, txId);
+        assertInputsPresent(inputRefs, existingUtxos, txId, indexCtx?.validateNone);
         if (existingUtxos.length > 0) {
             // Bun SQLite rejects multi-row VALUES ${sql([...])} — row-by-row.
             for (const row of existingUtxos) {
@@ -2392,7 +2394,7 @@ export async function applyTransaction(
                 const goneInStore = ledgerUtxoDel(inputRefs);
                 const delRows = sqlLedgerWrites() ? (await db`DELETE FROM utxo WHERE utxo_ref IN ${db(inputRefs)} RETURNING utxo_ref`.values()) as unknown[][] : goneInStore.map((r) => [r]);
                 const deleted = delRows.length;
-                if (strictUtxoApply && indexCtx?.knownInputs && deleted !== existingUtxos.length) {
+                if (strictUtxoApply && !indexCtx?.validateNone && indexCtx?.knownInputs && deleted !== existingUtxos.length) {
                     throw new Error(`tx ${txId}: ${existingUtxos.length} input row(s) known but ${deleted} deleted from the UTxO set (stale rules-stage rows)`);
                 }
             }

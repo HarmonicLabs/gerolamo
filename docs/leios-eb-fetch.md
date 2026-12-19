@@ -1,0 +1,66 @@
+# Leios EB fetch — N2N `leios-fetch` (protocol 19) wire contract
+
+Reference-only slice: this document fixes the wire format for a future N2N
+client; no socket or `PeerClient` wiring is added here. `BlockApplication` still
+gets EB transactions through its injected `opts.leios.fetchTxs` hook
+(`src/consensus/BlockApplication.ts:17-20`, applied at `:86-96`).
+
+## Protocol and tags
+
+- `ref-gouroboros/protocol/leiosfetch/leiosfetch.go:26-27` declares
+  `ProtocolName = "leios-fetch"`, `ProtocolId = 19`.
+- `ref-gouroboros/protocol/leiosfetch/messages.go:30-39` defines message tags;
+  `MsgBlockTxsRequest = 2` (`:32`) and `MsgBlockTxs = 3` (`:33`).
+
+## CBOR shapes
+
+- **Point** (`pcommon.Point`): a definite-length array, `[]` for origin or
+  `[slot, hash]`; the non-origin hash must be 32 bytes
+  (`ref-gouroboros/protocol/common/types.go:48-79`; marshal rule `:86`).
+- **`MsgBlockTxsRequest`**: `[2, point, bitmaps]`
+  (`ref-gouroboros/protocol/leiosfetch/messages.go:120-158`). `bitmaps` is a
+  map from a 16-bit window offset to a 64-bit transaction bitmap (bit 63 is the
+  first transaction in that 64-index window; CIP-0164), sorted by ascending
+  offset. On the wire it is an **indefinite-length CBOR map**:
+  `0xbf <uint16 key><uint64 value> ... 0xff` (`messages.go:143-147`,
+  `encodeBlockTxBitmaps` `:161-181`). A definite-length map makes the IOG
+  Leios prototype relay reject the request and reset the connection
+  (`messages.go:143-147`).
+- **`MsgBlockTxs`**: tag 3, two accepted reply shapes
+  (`messages.go:184-249`):
+  - Dingo form: `[3, tx_list]` (2-element message, `:255-265`).
+  - Prototype form: `[3, point, bitmaps, tx_list]` (4-element message, `:266-279`),
+    echoing the request's point and indefinite-length bitmaps
+    (`messages.go:228-247`).
+  - `tx_list` is an array of CBOR byte strings wrapping transaction CBOR
+    ("CBOR-in-CBOR"), in bitmap order (`ref-dingo/ouroboros/tests_test.go:2584-2588`,
+    `ref-dingo/ouroboros/leiosnotify.go:565-575`).
+- The Haskell reference decoder additionally requires the request bitmaps map
+  to be indefinite-length, rejects a zero bitmap value, and requires offsets
+  to be strictly ascending (`ref-dingo/ouroboros/tests_test.go:2627`).
+
+## Dingo / gouroboros use in the references
+
+- gouroboros client request: `Client.BlockTxsRequest(ctx, point, bitmaps)`
+  sends `NewMsgBlockTxsRequest` and waits for the reply
+  (`ref-gouroboros/protocol/leiosfetch/client.go:575-584`).
+- Dingo notify path takes the client from `conn.LeiosFetch().Client`
+  (`ref-dingo/ouroboros/leiosnotify.go:780-783`), calls `BlockTxsRequest` and
+  asserts `*leiosfetch.MsgBlockTxs` (`:1516-1521`), then expands the response
+  bitmap over `TxsRaw` (`:1527-1545`).
+- Dingo stores the fetched list in its CBOR-in-CBOR wrapped form
+  (`ref-dingo/database/leios.go:173-176`, `leiosnotify.go:565-575`).
+- Ledger side uses EB references while applying blocks:
+  `ensureReferencedEndorserBlocks` (`ref-dingo/ledger/leios_apply.go:503`),
+  `awaitEndorserBlocks` (`:835`), and `leiosEndorserBlockForApply` (`:1369`).
+
+## Codec in this repo
+
+- `src/network/n2n/leiosFetchCodec.ts`: pure CBOR encode/decode.
+  - `encodeMsgBlockTxsRequest(point, bitmaps)` emits indefinite (sorted) maps;
+    `decodeMsgBlockTxsRequest(bytes)` validates `[2, point, bitmaps]`.
+  - `encodeMsgBlockTxs(txs)` emits `[3, tx_list]`;
+    `encodeMsgBlockTxsFull(point, bitmaps, txs)` emits
+    `[3, point, bitmaps, tx_list]`; `decodeMsgBlockTxs(bytes)` accepts both.
+- `src/network/n2n/leiosFetchCodec.test.ts`: pins the request hex, indefinite
+  map framing, origin point, both reply shapes, and an indefinite `tx_list`.

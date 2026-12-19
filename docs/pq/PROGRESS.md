@@ -9,7 +9,7 @@ Plan: `docs/pq/PLAN.md`
 | 1 PQ primitives (+ KATs) | partial (spike) | verify/sign for all five schemes; KATs green; see Phase 1 notes below |
 | 2 `src/pq/object.ts` CIP-0206 codec | done | alg table + codec; 8 encoding + 8 rejection vectors; see Phase 2 notes |
 | 3 genesis `pqCrypto` gate | done | `src/pq/config.ts` + genesis load check at src/utils/paths.ts; see Phase 3 notes |
-| 4 pool keys / opcert / KES | todo | |
+| 4 pool keys / opcert / KES | partial | pure helpers in `src/pq/opcert.ts` (cold key obj, opcert sign/check, KES object sign/verify + scheme selection); keystore/operator/forge wiring left |
 | 5 header parse / validate / forge | todo | |
 | 6 witnesses / credentials | todo | |
 | 7 PQ devnet genesis + multi-pool run | todo | target the public Quantum Dingo testnet (quantum-dingo.uplc.dev) - genesis/topology published, Bean cross-client; see PLAN Phase 7 + docs/pq/DINGO_PQ_COST_NOTES.md |
@@ -42,5 +42,14 @@ Implemented `src/pq/config.ts` (`PQConfig`, `CLASSICAL_PQ_CONFIG`, `pqConfigFrom
 - **Tests**: `bun test ./src/pq --timeout 30000` -> 25 pass / 396 expect calls / 7 files; `bun x tsc --noEmit -p tsconfig.json` clean. Gate variants (absent, disabled, defaults, explicit KES/Leios/opcertReuse, bad seed, unknown names), plus preview genesis no-gate check and gated JSON round-trip.
 - Gate-off PQ witness rejection lands with Phase 6 witness checks.
 
+## Phase 4 notes (pure helpers done; pool wiring pending)
+Implemented `src/pq/opcert.ts`:
+- `pqGenerateColdKey(seed?)` -> FN-DSA-512 keypair as CIP-0206 public-key object (`0xF001`, kind pk, 897 B body; `vkeyObj` = 901 B), `pqColdVkeyBody`.
+- `pqSignOpcert(kesVkey, counter, kesPeriod, cold)` signs the classical `opcertSigningBytes` message (shared with `src/pool/keystore.ts`) with FN-DSA-512; signature is a `0xF001` signature object (666 B body, 670 B encoded); KES root stays raw 32 B.
+- `pqCheckOpcert(oc, input)` mirrors `checkOperationalCert`: object shape + cold sig + KES key match + period window + on-chain counter rules; malformed objects fail closed.
+- `pqKesScheme(cfg)` selects `sum6KesFndsa512` (`0xF101`, default) or `hashedCompactSum6KesFndsa512` (`0xF102`) from `PQConfig.kesAlgId`; `pqKesSignObject` / `pqKesVerifyObject` wrap scheme signatures in `0xF101`/`0xF102` signature objects and reject cross-scheme, raw Ed25519 or malformed bytes.
+- **Tests:** `bun test src/pq/opcert.test.ts --timeout 30000` -> 7 pass / 94 expect calls (16.7 s, FN-DSA wasm); `tsc --noEmit` clean. Covers object shapes, opcert round-trip at evolutions 0/32/61, period expiry, counter below/skips-ahead, tamper/wrong-key, sum6 + hashed compact KES at periods 0/5/33/63, period 64 throws, cross-scheme rejection.
+- Remaining Phase 4 glue: `src/pool/keystore.ts` / `operator.ts` / `forge.ts` still decode cardano-cli classical envelopes; PQ TextEnvelope types, PQ key files and forge header fields come with Phase 5 header work.
+
 ## Next action
-Phase 4: PQ pool keys, opcert and KES (`FN-DSA-512` + `Sum6KES`) per PLAN section 4.
+Phase 5 (headers): PQ header field parse/validate/forge is the next big step; Phase 4's PQ pool-file/envelope glue (keystore/operator/forge) lands alongside the header fields.

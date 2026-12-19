@@ -77,6 +77,7 @@ optionally produces blocks there, exercising the Dijkstra rules on a live chain.
 - Gerolamino: TS light client / wallet, faster than WASM (not the WASM debug compare).
 - API breadth only where Gravity / Mandala asks (mini-Blockfrost 115 routes, UTxO RPC, N2C LSQ).
 - Mithril beyond bootstrap; governor/peer-sharing polish; docs refresh (README status).
+- Midnight node support (optional sidecar, `docs/MIDNIGHT_NODE_SUPPORT.md`): research M0 done 2026-12-18 — `gerolamo midnight-sync` would write the db-sync 13.7 subset Postgres (NIGHTSYNC-style) from Gerolamo's own blocks/ledger/nonces/stake, no Ogmios/db-sync; next M1 (`src/midnight/` writer + schema lock), est. 2-3 engineer-weeks; Postgres is a sidecar deployment only, not a node backend.
 - Deliberately not planned: Kupo/Mesh/MCP servers, Postgres/MySQL backends (SQLite local is the product).
 
 ## Status board

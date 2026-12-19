@@ -46,7 +46,7 @@ with `--set key.path=value`. Secrets have no plain flag: put them in config.json
 | `--block-store-mode <mirror\|primary>` | `blockStoreMode` | `"primary"` | Block store role | `GEROLAMO_BLOCK_STORE_MODE` |
 | `--relay-store <sqlite\|chunks>` | `relayStore` | `"sqlite"` | Store the N2N servers read blocks from | `GEROLAMO_RELAY_STORE` |
 | `--block-fsync <batch\|block\|none>` | `blockFsync` | `"batch"` | fsync policy for block files | `GEROLAMO_BLOCK_FSYNC` |
-| `--ledger-store <sqlite\|dual\|lmdb>` | `ledgerStore` | `"sqlite"` | Ledger state backend | `GEROLAMO_LEDGER_STORE` |
+| `--ledger-store <sqlite\|dual\|lmdb>` | `ledgerStore` | `"lmdb"` | Ledger state backend (sqlite answers only LSQ tags 0,1,3,6,15,16,29; governance 23-32 needs lmdb) | `GEROLAMO_LEDGER_STORE` |
 | `--ledger-dir <path>` | `ledgerDir` | - | LMDB ledger directory (default: <dir of db-path>/ledger) | `GEROLAMO_LEDGER_DIR` |
 | `--ledger-sql-writes` / `--no-ledger-sql-writes` | `ledgerSqlWrites` | `true` | Also write ledger state to SQLite in lmdb mode | `GEROLAMO_LEDGER_SQL_WRITES` |
 | `--ledger-keep-epochs <int>` | `ledgerKeepEpochs` | `30` | Epochs of report history kept (at least 4) | `GEROLAMO_LEDGER_KEEP_EPOCHS` |

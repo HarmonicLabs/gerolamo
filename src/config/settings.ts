@@ -82,7 +82,7 @@ export const SETTINGS = {
 
     // ---- consensus
     experimentalHardForks: d<boolean | null>({ key: "experimentalHardForksEnabled", flag: "experimental-hard-forks", kind: "bool", default: null, describe: "Make the Dijkstra era reachable", was: ["GEROLAMO_EXPERIMENTAL_HARD_FORKS"], group: "Consensus" }),
-    chainSelection: d<string>({ key: "consensus.chainSelection", flag: "chain-selection", kind: "enum", choices: ["legacy", "shadow", "praos"], default: "legacy", describe: "Chain selection", was: ["GEROLAMO_CHAIN_SELECTION"], group: "Consensus" }),
+    chainSelection: d<string>({ key: "consensus.chainSelection", flag: "chain-selection", kind: "enum", choices: ["legacy", "shadow", "praos"], default: "praos", describe: "Chain selection", was: ["GEROLAMO_CHAIN_SELECTION"], group: "Consensus" }),
     consensusMode: d<string>({ key: "consensus.mode", flag: "consensus-mode", kind: "enum", choices: ["praos", "genesis"], default: "praos", describe: "Consensus mode", was: ["GEROLAMO_CONSENSUS_MODE"], group: "Consensus" }),
     csj: d<boolean>({ key: "consensus.csj", flag: "csj", kind: "bool", default: true, describe: "ChainSync Jumping in genesis mode", was: ["GEROLAMO_CSJ"], group: "Consensus" }),
     deferVrf: d<boolean>({ key: "consensus.deferVrf", flag: "defer-vrf", kind: "bool", default: true, describe: "Defer VRF checks of epoch-boundary headers (off: hold them)", was: ["GEROLAMO_DEFER_VRF"], group: "Consensus" }),

@@ -3633,6 +3633,12 @@ export class ConsensusOrchestrator {
 
                 if (comparison.preferred === "candidate") {
                     const rollbackSlot = point.blockHeader!.slotNumber;
+                    const depth = await countBlocksAfterSlot(rollbackSlot);
+                    const k = await this.securityParamK();
+                    if (depth > k) {
+                        logger.error(`Refusing rollback to slot ${rollbackSlot} (candidate): it would discard ${depth} blocks (> k=${k})`);
+                        return { rolledBack: false };
+                    }
                     const counts = await this.dbMutations.run(async () => { // the three stores move together (see rollbackOurChainTo)
                         const c = await rollbackChainTo(rollbackSlot);
                         if (blockStoreMode() === "primary" && this.blockStore) await rollbackSelectedTip(this.blockStore, rollbackSlot, (() => { const h = (point.blockHeader as { hash?: unknown } | undefined)?.hash; return h instanceof Uint8Array ? toHex(h) : null; })());

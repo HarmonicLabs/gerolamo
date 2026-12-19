@@ -237,8 +237,8 @@ export interface GerolamoConfig {
     readonly utxorpc?: { enabled?: boolean; host?: string; port?: number };
     /**
      * Chain selection and consensus mode (consensus/chainsel/ChainSelDriver.ts). `chainSelection`:
-     * "legacy" (default: primary + verifier votes) or "praos" (ouroboros-consensus candidate
-     * fragments); `mode`: "praos" (default) or "genesis" (GSM + LoE + GDD; implies chainSelection praos).
+     * "praos" (default: primary computes the best candidate from every hot peer) or "legacy" (primary + verifier votes).
+     * `mode`: "praos" (default) or "genesis" (GSM + LoE + GDD; implies chainSelection praos).
      * Env overrides: --chain-selection, --consensus-mode.
      */
     readonly consensus?: import("../consensus/chainsel/ChainSelDriver").ConsensusConfigLike["consensus"];

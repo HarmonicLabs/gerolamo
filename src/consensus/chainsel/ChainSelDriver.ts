@@ -4,12 +4,12 @@
  * Disconnector (genesis/).
  *
  * Switch (config `consensus.chainSelection` or --chain-selection):
- *   "legacy" (default): primary peer + verifier votes, Praos tie-break on equal-length outvotes;
- *   "shadow": the ouroboros-consensus selection runs beside legacy and only logs/counts what it would do;
- *   "praos": every hot peer's validated headers form its candidate fragment; the node follows the
+ *   "praos" (default): every hot peer's validated headers form its candidate fragment; the node follows the
  *            best candidate that forks at most k blocks back (longest, then the Praos tie-break,
  *            restricted VRF from Conway); invalid blocks are remembered and the peers that serve
  *            them, or a fork deeper than k, are disconnected.
+ *   "shadow": the ouroboros-consensus selection runs beside legacy and only logs/counts what it would do;
+ *   "legacy": primary peer + verifier votes, Praos tie-break on equal-length outvotes;
  * Consensus mode (`consensus.mode` or --consensus-mode, cardano-node's ConsensusMode):
  *   "praos" (default) or "genesis" (requires chainSelection "praos"): GSM + LoE + GDD + ChainSync
  *   Jumping (genesis/csj.ts; `consensus.csj: false` or --no-csj turns CSJ off, every peer then
@@ -66,7 +66,7 @@ export function resolveChainSelection(cfg: ConsensusConfigLike): { chainSelectio
     const envSel = src.chainSelection === "flag" ? settings().chainSelection : undefined;
     const envMode = src.consensusMode === "flag" ? settings().consensusMode : undefined;
     const valid = (x: unknown): x is ChainSelectionMode => x === "legacy" || x === "shadow" || x === "praos";
-    let chainSelection: ChainSelectionMode = valid(envSel) ? envSel : valid(cfg.consensus?.chainSelection) ? cfg.consensus!.chainSelection! : "legacy";
+    let chainSelection: ChainSelectionMode = valid(envSel) ? envSel : valid(cfg.consensus?.chainSelection) ? cfg.consensus!.chainSelection! : "praos";
     const mode: ConsensusMode = envMode === "genesis" || envMode === "praos" ? envMode : cfg.consensus?.mode === "genesis" ? "genesis" : "praos";
     if (mode === "genesis" && chainSelection === "legacy") { log.warn("consensus mode genesis needs chainSelection praos: enabling it"); chainSelection = "praos"; }
     return { chainSelection, mode };

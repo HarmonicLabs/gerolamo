@@ -63,7 +63,7 @@ with `--set key.path=value`. Secrets have no plain flag: put them in config.json
 | Flag | config.json | Default | Meaning | Replaces |
 |---|---|---|---|---|
 | `--experimental-hard-forks` / `--no-experimental-hard-forks` | `experimentalHardForksEnabled` | - | Make the Dijkstra era reachable | `GEROLAMO_EXPERIMENTAL_HARD_FORKS` |
-| `--chain-selection <legacy\|shadow\|praos>` | `consensus.chainSelection` | `"legacy"` | Chain selection | `GEROLAMO_CHAIN_SELECTION` |
+| `--chain-selection <legacy\|shadow\|praos>` | `consensus.chainSelection` | `"praos"` | Chain selection | `GEROLAMO_CHAIN_SELECTION` |
 | `--consensus-mode <praos\|genesis>` | `consensus.mode` | `"praos"` | Consensus mode | `GEROLAMO_CONSENSUS_MODE` |
 | `--csj` / `--no-csj` | `consensus.csj` | `true` | ChainSync Jumping in genesis mode | `GEROLAMO_CSJ` |
 | `--defer-vrf` / `--no-defer-vrf` | `consensus.deferVrf` | `true` | Defer VRF checks of epoch-boundary headers (off: hold them) | `GEROLAMO_DEFER_VRF` |

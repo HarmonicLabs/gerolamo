@@ -39,6 +39,15 @@ gets EB transactions through its injected `opts.leios.fetchTxs` hook
   to be indefinite-length, rejects a zero bitmap value, and requires offsets
   to be strictly ascending (`ref-dingo/ouroboros/tests_test.go:2627`).
 
+## Mux prerequisite (protocol 19)
+
+`@harmoniclabs/ouroboros-miniprotocols-ts@0.0.6-dev0` does not know protocol 19:
+`isMiniProtocolNum`/`isMiniProtocol` list only 0, 2–10 and `getInitialListeners`
+seeds arrays only for enum keys. A `patches/@harmoniclabs%2Fouroboros-miniprotocols-ts@0.0.6-dev0.patch`
+hunk adds `19` to both predicates and the listener map (`_a[19] = []`), so a
+`Multiplexer.addEventListener(19, …)` / `mux.send(payload, { protocol: 19 })`
+round-trips (`src/network/n2n/leiosMuxProtocol.test.ts`, loopback frame check).
+
 ## Dingo / gouroboros use in the references
 
 - gouroboros client request: `Client.BlockTxsRequest(ctx, point, bitmaps)`

@@ -35,6 +35,7 @@ const NETWORKS: Record<EraHistoryNetwork, NetworkEras> = {
 /** Era start epochs and geometry of a public network (the Blockfrost `/network/eras` table). */
 export function eraTable(network: EraHistoryNetwork): Readonly<NetworkEras> { return NETWORKS[network]; }
 
+/** Public-network table lookup only; a custom/devnet magic returns null (its eras come from the node's genesis + hf history). */
 export function networkFromMagic(magic: number): EraHistoryNetwork | null {
     return magic === 2 ? "preview" : magic === 1 ? "preprod" : magic === 764824073 ? "mainnet" : null;
 }
@@ -110,6 +111,8 @@ export function interpreterFor(network: EraHistoryNetwork | null, eraIndex: numb
 export function eraSummaryFor(network: EraHistoryNetwork | null, eraIndex: number, tipSlot: bigint | null): EraSummary[] | null {
     const h = getHardForkHistory();
     if (h && h.currentEra() === eraIndex) return h.summary(tipSlot);
+    // custom/devnet: reconstruct up to the requested era from the history's own starts/parameters
+    if (h && !network && h.currentEra() > eraIndex) return reconstructSummary(h.shape, h.startEpochs().slice(0, eraIndex + 1), { kind: "unknown", ledgerTipSlot: tipSlot });
     if (!network) return null;
     const n = NETWORKS[network];
     const shape = eraShape({

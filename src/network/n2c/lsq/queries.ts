@@ -11,7 +11,7 @@
  */
 import { settings } from "../../../config/settings";
 import { Cbor, CborArray, CborBytes, CborTag, CborText, CborUInt, type CborObj } from "@harmoniclabs/cbor";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { GovReads, ProposalRow, PulserSnapshot } from "../../../ledger/govStore";
 import type { StakeReads } from "../../../ledger/stakeStore";
@@ -26,6 +26,7 @@ import { addressString, txInRef } from "../utxoCbor";
 import { ledgerTxOutBytes, writeLedgerTxOut } from "./txOut";
 import { CborWriter, hexBytes, reduced } from "./cborWriter";
 import { committeeEntries, drepEntries, genesisCommitteeKinds, type Cred } from "./govAdapter";
+import { getHardForkHistory } from "../../../consensus/hfc/hfcNode";
 import { govIndexFor, type GovFacts } from "./govIndex";
 import { chainBlocks } from "./chainWalk";
 import { nextEnactState, type NextEnact } from "./ratifyView";
@@ -80,29 +81,52 @@ export function ctxOf(view: LsqView, env: QueryEnv): Ctx {
     const slot = Number(view.point?.slot ?? 0n);
     return { view, env, stake: view.stake, gov: view.gov, epoch: epochOfSlot(env.network, slot), slot };
 }
-/** Shelley-era epoch geometry of the public networks (Byron epochs on preprod and mainnet first). */
+/** Shelley-era epoch geometry of the public networks (Byron epochs on preprod and mainnet first); null derives from the node's hard-fork history. */
 export function epochOfSlot(network: EraHistoryNetwork | null, slot: number): number {
+    if (network == null) {
+        const e = getHardForkHistory()?.epochOfSlot(BigInt(slot));
+        if (e != null) return Number(e);
+    }
     if (network === "preprod") return slot < 86_400 ? Math.floor(slot / 21_600) : 4 + Math.floor((slot - 86_400) / 432_000);
     if (network === "mainnet") return slot < 4_492_800 ? Math.floor(slot / 21_600) : 208 + Math.floor((slot - 4_492_800) / 432_000);
     return Math.floor(slot / 86_400);
 }
 export function epochStartSlot(network: EraHistoryNetwork | null, epoch: number): number {
+    if (network == null) {
+        const h = getHardForkHistory();
+        if (h) return Number(h.firstSlotOfEpoch(BigInt(epoch)));
+    }
     if (network === "preprod") return epoch < 4 ? epoch * 21_600 : 86_400 + (epoch - 4) * 432_000;
     if (network === "mainnet") return epoch < 208 ? epoch * 21_600 : 4_492_800 + (epoch - 208) * 432_000;
     return epoch * 86_400;
 }
-const epochLength = (network: EraHistoryNetwork | null) => (network === "preview" || network == null ? 86_400 : 432_000);
+export function epochLength(network: EraHistoryNetwork | null): number {
+    const h = network == null ? getHardForkHistory() : null;
+    if (h) return Number(h.shape[1]!.epochSize);
+    return network === "preview" || network == null ? 86_400 : 432_000;
+}
 const CONWAY_START_EPOCH: Record<EraHistoryNetwork, number> = { preview: 646, preprod: 163, mainnet: 507 };
+/** First Conway epoch: the static table for public networks, the hf-era starts for custom networks. */
+export function conwayStartEpoch(network: EraHistoryNetwork | null): number {
+    if (network == null) {
+        const e = getHardForkHistory()?.startEpochs()[6];
+        if (e != null) return Number(e);
+    }
+    return CONWAY_START_EPOCH[network ?? "preview"];
+}
 
 const genesisCache = new Map<string, any>();
 export function genesis(network: EraHistoryNetwork | null, era: "shelley" | "conway"): any {
-    const net = network ?? "preview";
+    const net = network ?? settings().network;
     const key = `${net}:${era}`;
     if (!genesisCache.has(key)) {
-        // the configured genesis file (--shelley-genesis-file / --conway-genesis-file) when it is this network's
+        // the configured genesis file (--shelley-genesis-file / --conway-genesis-file) when it is this network's;
+        // custom networks fall back to their bundled src/config/<network>/ file when the configured path is absent
         const s = settings();
         const override = s.network === net ? (era === "shelley" ? s.shelleyGenesisFile : s.conwayGenesisFile) : null;
-        const path = override || join(import.meta.dir, "..", "..", "..", "config", net, `${era}-genesis.json`);
+        const bundled = join(import.meta.dir, "..", "..", "..", "config", net, `${era}-genesis.json`);
+        const publicNet = net === "preview" || net === "preprod" || net === "mainnet";
+        const path = override && (publicNet || existsSync(override)) ? override : bundled;
         genesisCache.set(key, JSON.parse(readFileSync(path, "utf8")));
     }
     return genesisCache.get(key);
@@ -130,7 +154,7 @@ export async function govFacts(c: Ctx): Promise<GovFacts | null> {
         if (cache != null) factsCachePath = cache || null;
         else { const dir = ledgerStoreSummary()?.dir ?? resolveLedgerDir({ dbPath: settings().dbPath }); factsCachePath = dir ? join(dir, "..", "lsq-gov-index.json") : null; }
     }
-    const conway = epochStartSlot(c.env.network, CONWAY_START_EPOCH[c.env.network ?? "preview"]);
+    const conway = epochStartSlot(c.env.network, conwayStartEpoch(c.env.network));
     return govIndexFor(bs, conway, factsCachePath).at(c.view.point.hash, Number(c.view.point.slot));
 }
 /** The facts as of an earlier block of the selected chain (the epoch's boundary block, bug 167). */
@@ -139,7 +163,7 @@ async function govFactsAt(c: Ctx, hash: string, slot: number): Promise<GovFacts 
     const bs = primaryBlockStore();
     if (!bs) return null;
     if (factsCachePath === undefined) await govFacts(c);
-    const conway = epochStartSlot(c.env.network, CONWAY_START_EPOCH[c.env.network ?? "preview"]);
+    const conway = epochStartSlot(c.env.network, conwayStartEpoch(c.env.network));
     return govIndexFor(bs, conway, factsCachePath ?? null).at(hash, slot);
 }
 

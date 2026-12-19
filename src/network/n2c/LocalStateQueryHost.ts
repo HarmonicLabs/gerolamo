@@ -63,6 +63,7 @@ export class LocalStateQueryHost {
         this.n2cVersion = n2cVersion ?? null;
         this.mplexer = mplexer;
         this.chainDb = chainDb;
+        // public networks map to their genesis table; custom/devnet magic stays null and queries/hf history derive its eras
         this.network = networkMagic == null ? null : networkFromMagic(networkMagic);
         this.magic = networkMagic ?? 0;
         this.listener = (chunk) => this.onChunk(chunk);
@@ -214,7 +215,7 @@ export class LocalStateQueryHost {
                 if (tag(bq[0]) === 1) {
                     // QueryAnytime GetEraStart: Maybe Bound — the era's start ([] for an era not reached yet)
                     const aq = arr(bq[1]);
-                    if (!aq || tag(aq[0]) !== 0 || !net) break;
+                    if (!aq || tag(aq[0]) !== 0) break;
                     const era = tag(bq[2]);
                     if (era > eraIndex) return new CborArray([]);
                     const summary = interpreterFor(net, eraIndex, tip ? BigInt(tip.slot) : null) as CborArray | null; // ledger-driven HFC history

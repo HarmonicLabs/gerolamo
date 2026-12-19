@@ -39,6 +39,7 @@ export type ChainSelectionMode = "praos";
  * Uses block hash chains to find the actual common ancestor
  */
 /**
+ * Legacy-only helper (ConsensusOrchestratooor's `handleRollBack` path; praos uses ChainSelDriver).
  * Stand-in for the old `SELECT slot FROM blocks … LIMIT 10000`: an array whose length is the
  * chain's height and whose last element is the tip slot (the two things the callers read).
  */

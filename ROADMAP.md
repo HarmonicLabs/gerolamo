@@ -1,6 +1,6 @@
 # Gerolamo Roadmap
 
-Status: 2026-12-16. This is the single roadmap (README's "Where the node stands" is frozen at 2026-11-13; CONTRIBUTING links here).
+Status: 2026-12-19. This is the single roadmap (README's "Where the node stands" is frozen at 2026-11-13; CONTRIBUTING links here).
 Done -> Next -> Not planned. Every item has a measurable done-when and a status line.
 
 ## Where Gerolamo stands today
@@ -53,7 +53,7 @@ Goal: the producer forges its first mainnet block and peers adopt it; everything
 | C2 | Producer on the audited code: AOT rebuilt from HEAD (strictDatum, praos, audit criticals) | binary md5 + unit exec + log `Chain selection Praos` | done 2026-12-16 (pid 238102) |
 | C3 | Epoch 675 boundary watch (2026-12-20 21:44Z): nonce 675 derived, `leaderSlotsKnown > 0`, first forged block adopted, tip advancing | `/metrics` + journal evidence, block visible in the chain | next |
 | C4 | Rollback plan exercised on paper: `systemctl start cnode` on `.110` restores the Haskell BP; relays re-dial | runbook in `docs/RUNBOOK_DUAL_BP.md` | done (doc) |
-| C5 | Producer hardening: KES expiry per-slot guard, `producer-state.json` mandatory (one-block-per-slot across restarts), opcert rotation before 2027-02-16 | code + test; rotation runbook `docs/RUNBOOK_KES_ROTATION.md` | next |
+| C5 | Producer hardening: KES expiry per-slot guard, `producer-state.json` mandatory (one-block-per-slot across restarts), opcert rotation before 2027-02-16 | code + test (`b8fcaed`; guards test `src/pool/BlockProducer.guards.test.ts`); runbook `docs/RUNBOOK_KES_ROTATION.md`; rotate before 2027-02-16 | done 2026-12-19 |
 | C6 | Monitoring/alerting: tip lag, peer tiers, `halted`, mirror-failures counter, nonce check, KES expiry, equivocation | alerts documented in docs/MONITORING.md; metrics exposed | done 2026-12-18 |
 | C7 | First-block soak: 7 days of a produced block per epoch-window handled; no equivocation; no header rejections | journal + chain evidence | after C3 |
 | C8 | AOT reproducibility: pin the Bun canary version used for the AOT build | `scripts/build-aot.sh` pins canary sha256, build id recorded (e4d60e9; built on .190: 1,736 modules, build id `9d48fefcfdbe8ab18da7bc64cc8f5bb0`) | done 2026-12-18 |
@@ -67,7 +67,7 @@ optionally produces blocks there, exercising the Dijkstra rules on a live chain.
 |---|---|---|---|
 | D1 | Musashi fixtures + genesis in the repo (`src/consensus/__fixtures__/dijkstra/musashi*` from Dingo 14f789e: shelley + dijkstra genesis, header/block hex) | fixtures committed, dijkstra tests green | done (decode tests) |
 | D2 | `src/config/musashi/`: network magic 164, genesis files, era starts, `dijkstra-genesis.json`, topology | config loads, epoch geometry + hard-fork history from genesis || done (`c0a5068` src/config/musashi/, magic 164) |
-| D3 | Sync: instance follows Musashi from genesis; Dijkstra headers (12-field), bodies, legacy blocks, sub-tx decode+apply validate | tip tracks the network, 0 header failures | in progress (2026-12-16 smoke at `06148e8` + null-prev_hash patch: 9,711 blocks applied, tip 194,176, epoch 8, era Conway, 0 header validation/leader failures; then stalled on a separate fork/chain-selection mismatch at slot 194,424; see `docs/musashi-sync.md`) | (decoder gap fixed `3a1c6d8`: null prev_hash accepted; sync re-run pending) |
+| D3 | Sync: instance follows Musashi from genesis; Dijkstra headers (12-field), bodies, legacy blocks, sub-tx decode+apply validate | tip tracks the network, 0 header failures | in progress (2026-12-16 smoke at `06148e8` + null-prev_hash patch: 9,711 blocks applied, tip 194,176, epoch 8, era Conway, 0 header validation/leader failures; then stalled on a separate fork/chain-selection mismatch at slot 194,424; see `docs/musashi-sync.md`) | (decoder gap fixed `3a1c6d8`: null prev_hash accepted; sync re-run pending; EB certified-closure apply `79536a2`, leios-fetch wire codec `e1e1da3`; protocol-19 socket client blocked: vendored Multiplexer isMiniProtocolNum accepts only 0..10) |
 | D4 | Run: relay + (optional) producer on `.190`-style host alongside preprod/devnet (distinct port + keys) | `/metrics` tip + peers; producer schedules without forging errors | next |
 | D5 | Dijkstra live exercise: blocks with sub-transactions, guards, required datums, account balance intervals; parity with Dingo on the same blocks | conformance suite + sub-tx tests green against Musashi blocks | next |
 | D6 | Producer on Musashi (if keys granted): forged block adopted; full Dijkstra rule enforcement (margin floor, pledge leverage, overlap...) closed before claiming parity | forged block visible + A5 closed | after D5 |

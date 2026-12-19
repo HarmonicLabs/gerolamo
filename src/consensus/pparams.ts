@@ -14,6 +14,7 @@ import { toHex } from "@harmoniclabs/uint8array-utils";
  * Conway epoch without a local record is fetched externally and reported.
  */
 import { sql } from "../sql";
+import { isDijkstraEnabled } from "./hfc/experimental";
 import { ledgerGov, ledgerGovReads, sqlLedgerWrites } from "../ledger/nodeLedgerStore";
 import { storeEpochParams } from "./epochParams";
 import type { SqlClient } from "../db";
@@ -334,7 +335,7 @@ export async function applyEraGenesis(raw: Record<string, unknown>, prevMajor: n
         const g = await Bun.file(files.conway).json().catch(() => null);
         if (g) merge(conwayGenesisRaw(g, raw.cost_models), "Conway");
     }
-    if (prevMajor < 12 && major >= 12 && files.dijkstra) {
+    if (prevMajor < 12 && major >= 12 && files.dijkstra && isDijkstraEnabled()) {
         const g = await Bun.file(files.dijkstra).json().catch(() => null);
         if (g) merge(dijkstraGenesisRaw(g, raw.cost_models), "Dijkstra");
     }

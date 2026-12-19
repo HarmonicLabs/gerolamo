@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, beforeAll } from "bun:test";
 import { readFileSync } from "node:fs";
 import { MultiEraBlock } from "@harmoniclabs/cardano-ledger-ts";
 import { Address, Credential, CredentialType, PubKeyHash, ValidatorHash, Value } from "@harmoniclabs/cardano-ledger-ts";
@@ -9,6 +9,8 @@ import { evaluateTxRules, type TxRuleInput } from "./txRules";
 import { ruleParams } from "./blockRulesPure";
 import { checkDijkstraTx } from "./dijkstraRules";
 import type { ResolvedUtxo } from "./resolvedUtxo";
+import { setExperimentalHardForks } from "../hfc/experimental";
+beforeAll(() => setExperimentalHardForks(true));
 
 /** Dingo parity (A5): Dijkstra highs - CIP-23 margin floor, Ptr collateral return, Plutus V4 ref overlap. */
 const SCRIPT = "bb".repeat(28);

@@ -1,6 +1,7 @@
 import { DijkstraEndorserBlock, DijkstraTx, MultiEraBlock } from "@harmoniclabs/cardano-ledger-ts";
 import { applyByronTxPayload, applyDirectDeposits, applyInvalidTransaction, applyTransaction, deleteBlockSpends, getBlockByHash, newBlockSpends, type KnownUtxoRow, type SqlClient, flushPendingUtxoWrites } from "../db";
 import { logger } from "../utils/logger";
+import { isDijkstraEnabled } from "./hfc/experimental";
 import { migrateGovCredentials } from "./governance/govCredMigration";
 import { sql } from "../sql";
 import { addDonationToPot, addFeeToPot } from "../db/leaderState";
@@ -64,6 +65,8 @@ export async function applyBlock(
         await flushPendingUtxoWrites(client ?? sql);
         return;
     }
+
+    if (Number(opts.era ?? 0) >= 8 && !isDijkstraEnabled()) throw new Error("Dijkstra block received with ExperimentalHardForksEnabled off");
 
     // One-off, inside the first Conway block this build applies (bug 153): typed governance credentials.
     if (Number(opts.era ?? 0) >= 7) await migrateGovCredentials();

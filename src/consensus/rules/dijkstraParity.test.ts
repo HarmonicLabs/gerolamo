@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, beforeAll } from "bun:test";
 import { Cbor, CborArray, CborBytes, CborMap, CborSimple, CborTag, CborUInt } from "@harmoniclabs/cbor";
 import { blake2b_224, blake2b_256 } from "@harmoniclabs/crypto";
 import { Address, Credential, CredentialType, DijkstraTx, PubKeyHash, ValidatorHash, Value } from "@harmoniclabs/cardano-ledger-ts";
@@ -7,6 +7,8 @@ import { fromHex, toHex } from "@harmoniclabs/uint8array-utils";
 import { evaluateShelleyBlockWithInputs, ruleParams, type BlockRuleInputs } from "./blockRulesPure";
 import { evaluateTxRules } from "./txRules";
 import type { ResolvedUtxo } from "./resolvedUtxo";
+import { setExperimentalHardForks } from "../hfc/experimental";
+beforeAll(() => setExperimentalHardForks(true));
 
 /** Dingo parity (A7): Dijkstra always-run rules for invalid txs, sub-tx spending datums and child metadata. */
 const SCRIPT = "bb".repeat(28), TXH = "cd".repeat(32), SUBH = "ef".repeat(32);

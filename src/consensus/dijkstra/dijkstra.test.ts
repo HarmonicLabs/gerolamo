@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { Cbor, CborArray, CborBytes, CborMap, CborSimple, CborUInt, LazyCborArray } from "@harmoniclabs/cbor";
 import { blake2b_256 } from "@harmoniclabs/crypto";
@@ -12,7 +12,7 @@ import { verifyBlockBodyHash } from "../bodyHash";
 import { experimentalHardForksEnabled, lastReachableEra, setExperimentalHardForks } from "../hfc/experimental";
 import { triggersFrom } from "../hfc/HardForkHistory";
 import { eraIndexAt } from "../hfc/eraOfTip";
-import { checkDijkstraBlock, checkDijkstraTx, dijkstraBatchValue, dijkstraBlockAuxDataBytes, dijkstraRefScriptParams, plutusLegacyMode, rewardBytesKey } from "../rules/dijkstraRules";
+import { checkDijkstraBlock, checkDijkstraTx, dijkstraBatchValue, dijkstraBlockAuxDataBytes, dijkstraRefScriptParams, isDijkstraEra, plutusLegacyMode, rewardBytesKey } from "../rules/dijkstraRules";
 import { evaluateTxRules, type TxRuleParams } from "../rules/txRules";
 import type { ResolvedUtxo } from "../rules/resolvedUtxo";
 import { dijkstraBlockBodyFromSegments, forgeBlock, EMPTY_BODY } from "../../pool/forge";
@@ -31,15 +31,18 @@ const wrap8 = (b: Uint8Array) => { const o = new Uint8Array(b.length + 2); o[0] 
 const musashiConfig = { networkMagic: 164, shelleyGenesisFile: FIX("musashi-shelley-genesis.json") };
 
 afterEach(() => setExperimentalHardForks(false));
+beforeEach(() => setExperimentalHardForks(true));
 
 describe("ExperimentalHardForksEnabled (bug 421)", () => {
     test("off by default: Conway is the last reachable era and its successor never comes", () => {
+        setExperimentalHardForks(false);
         expect(experimentalHardForksEnabled()).toBe(false);
         expect(lastReachableEra()).toBe(6);
         expect(triggersFrom({}, "preview")[7]).toEqual({ kind: "never" });
         expect(eraIndexAt(null, 10_000_000n, 7)).toBe(6);
     });
     test("the cardano-node key turns Dijkstra on: protocol 12 triggers it", () => {
+        setExperimentalHardForks(false);
         const t = triggersFrom({ ExperimentalHardForksEnabled: true }, "preview");
         expect(t[6]).toEqual({ kind: "version", major: 9 });
         expect(t[7]).toEqual({ kind: "version", major: 12 });
@@ -51,7 +54,9 @@ describe("ExperimentalHardForksEnabled (bug 421)", () => {
 
 describe("Dijkstra headers (bug 425)", () => {
     test("ChainSync: an era-7 header is ignored without the switch and parsed with it", async () => {
+        setExperimentalHardForks(true);
         const rf = localRollForwardMessage(wrap8(blockBytes));
+        setExperimentalHardForks(false);
         expect(rf.era).toBe(8);
         expect(await headerParser(rf.bytes)).toBeNull();
         setExperimentalHardForks(true);
@@ -62,6 +67,12 @@ describe("Dijkstra headers (bug 425)", () => {
         expect(toHex(parsed!.blockHeaderHash)).toBe(toHex(headerHashForEra(8, headerBytes)));
         expect(toHex(parsed!.blockHeaderHash)).not.toBe(toHex(blake2b_256(headerBytes)));
         expect(parsed!.multiEraHeader.header instanceof DijkstraHeader).toBe(true);
+    });
+    test("flag off: BlockFetch decode and rules dispatch reject/ignore Dijkstra", () => {
+        setExperimentalHardForks(false);
+        expect(() => blockFetchHeaderIdentity(wrap8(blockBytes))).toThrow();
+        expect(() => verifyBlockBodyHash(wrap8(blockBytes))).toThrow();
+        expect(isDijkstraEra(8)).toBe(false);
     });
     test("Dijkstra header hash covers header_body bytes and the raw KES signature (protocol 12+)", () => {
         const lazy = Cbor.parseLazy(headerBytes) as LazyCborArray;

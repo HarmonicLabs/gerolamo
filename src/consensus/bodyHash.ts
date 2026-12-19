@@ -2,6 +2,7 @@ import { Cbor, CborArray, CborBytes, CborUInt, LazyCborArray } from "@harmonicla
 import { blake2b_256 } from "@harmoniclabs/crypto";
 import { toHex, uint8ArrayEq } from "@harmoniclabs/uint8array-utils";
 import { BYRON_EBB_ERA, BYRON_MAIN_ERA, isByronEra } from "./blockHeaderParser";
+import { isDijkstraEnabled } from "./hfc/experimental";
 
 /**
  * Block body integrity: does the body we fetched match what the header commits to?
@@ -113,6 +114,7 @@ export function praosHeaderBodySize(rawHeader: Uint8Array): number {
 
 /** Recompute `block_body_hash` from the raw block `[header, tx_bodies, tx_witness_sets, aux, (invalid)]`. */
 export function computeShelleyBodyHash(era: number, rawBlock: Uint8Array): Uint8Array {
+    if (era >= DIJKSTRA_ERA && !isDijkstraEnabled()) throw new Error("Dijkstra block body hash with ExperimentalHardForksEnabled off");
     if (era >= DIJKSTRA_ERA) return blake2b_256(dijkstraBlockBodyBytes(rawBlock));
     const block = lazyArray(rawBlock, "shelley block");
     const parts = block.array;
@@ -271,6 +273,7 @@ export function verifyBlockBodyHash(blockData: Uint8Array): BodyHashResult {
     const expected = shelleyHeaderBodyHash(era, rawHeader);
     const actual = computeShelleyBodyHash(era, rawBlock);
     if (era >= DIJKSTRA_ERA) {
+        if (!isDijkstraEnabled()) throw new Error("Dijkstra block body hash with ExperimentalHardForksEnabled off");
         // BBODY WrongBlockBodySizeBBODY: the size commitment is checked with the hash
         const declared = praosHeaderBodySize(rawHeader);
         const size = dijkstraBlockBodyBytes(rawBlock).length;

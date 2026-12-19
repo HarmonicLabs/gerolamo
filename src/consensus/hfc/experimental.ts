@@ -21,6 +21,11 @@ export function setExperimentalHardForks(on: boolean): void {
     override = on;
 }
 
+/** Single gate for every Dijkstra-era path (decode, hashing, rules, application, pparams). */
+export function isDijkstraEnabled(): boolean {
+    return experimentalHardForksEnabled();
+}
+
 /** True for the cardano-node key or Gerolamo's camelCase spelling of it. */
 export function configEnablesExperimentalHardForks(cfg: Record<string, unknown> | null | undefined): boolean {
     if (!cfg) return false;

@@ -30,9 +30,10 @@ import type { ResolvedUtxo } from "./resolvedUtxo";
 import { utxoRefOf } from "./resolvedUtxo";
 import { addAll, addUnit, unitsOf, type UnitMap } from "./value";
 import { certDepositsAndRefunds, rewardAccountKey, type RuleSink } from "./ledgerChecks";
+import { isDijkstraEnabled } from "../hfc/experimental";
 
 export const DIJKSTRA_ERA = 8;
-export const isDijkstraEra = (era: number | bigint): boolean => Number(era) >= DIJKSTRA_ERA;
+export const isDijkstraEra = (era: number | bigint): boolean => Number(era) >= DIJKSTRA_ERA && isDijkstraEnabled();
 
 const hex = (h: any): string => String(h?.toString?.() ?? h ?? "").toLowerCase();
 const toHexBytes = (b: Uint8Array): string => Buffer.from(b).toString("hex");

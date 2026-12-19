@@ -8,9 +8,10 @@ import { fromHex } from "@harmoniclabs/uint8array-utils";
 import { initSql, sql } from "../sql";
 import { ensureInitialized, insertBlockVolatile, setStrictUtxoApply } from "../db";
 import { applyBlock } from "./BlockApplication";
+import { setExperimentalHardForks } from "./hfc/experimental";
 
 const dir = mkdtempSync(join(tmpdir(), "gerolamo-leios-eb-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+afterAll(() => { setExperimentalHardForks(false); rmSync(dir, { recursive: true, force: true }); });
 
 const TXH = "11".repeat(32);
 const addr = Address.testnet(new Credential({ type: CredentialType.KeyHash, hash: new PubKeyHash(fromHex("22".repeat(28))) })).toString();
@@ -35,6 +36,7 @@ beforeAll(async () => {
     initSql(join(dir, "leios.db"));
     await ensureInitialized();
     setStrictUtxoApply(true);
+    setExperimentalHardForks(true);
 });
 
 describe("Leios certified closure at a certifying ranking block", () => {

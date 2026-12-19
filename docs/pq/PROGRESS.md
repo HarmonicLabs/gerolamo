@@ -7,7 +7,7 @@ Plan: `docs/pq/PLAN.md`
 | --- | --- | --- |
 | 0 Spec pin + conformance matrix | done | Conformance contract in PLAN.md §2; Dingo #7792 open; pins dingo `a44c5f9a`, gouroboros `ab1345fc`, bursa `84217129` |
 | 1 PQ primitives (+ KATs) | partial (spike) | verify/sign for all five schemes; KATs green; see Phase 1 notes below |
-| 2 `src/pq/object.ts` CIP-0206 codec | todo | |
+| 2 `src/pq/object.ts` CIP-0206 codec | done | alg table + codec; 8 encoding + 8 rejection vectors; see Phase 2 notes |
 | 3 genesis `pqCrypto` gate | todo | |
 | 4 pool keys / opcert / KES | todo | |
 | 5 header parse / validate / forge | todo | |
@@ -29,5 +29,11 @@ Vector sources (gouroboros `pq-prototype` re-pinned at `36ecdedd46cb410e74697910
 - `internal/test/conformance/kes_vectors.json` sha256 `b72d6afdb74a1838ce5980d6ec31d79084bad414d5f1c8f590cffb0eac3289da`
 - `src/pq/__vectors__/pq-kats.json` (generated from gouroboros `kes` / `internal/lav` + go-fn-dsa v0.3.0) sha256 `6e0c12feab98335ff18525f27d6aede3fa0bf92343b68b2745778b5d67c3330a`
 
+## Phase 2 notes
+Implemented `src/pq/alg.ts` (alg/kind table incl. local `0xF001`/`0xF101`/`0xF102`/`0xF202`/`0xF301` ids with inclusive body bounds) and `src/pq/object.ts`:
+- `encodeObject(algId, kind, body)`, `decodeObject(bytes)`, `decodeAs(bytes, algId, kind?)` for `version(0x01) || algId(u16 BE) || kind(u8) || body`; strict rejection on bad version, unassigned/reserved alg, disallowed kind, short/long body, undersized/empty object.
+- Predicates `isObject`, `isSignatureObject`, `isSignaturePublicKeyObject`, `isKESSignatureObject`.
+- **Tests**: `bun test ./src/pq --timeout 30000` -> 19 pass / 371 expect calls / 6 files; `bun x tsc --noEmit -p tsconfig.json` clean. All 8 encoding vectors decode and re-encode byte-identically; all 8 rejection vectors throw; local ids round-trip incl. LaV proof range 1..24576 and VoteList sig range 1..2 MiB.
+
 ## Next action
-Phase 2: `src/pq/object.ts` CIP-0206 versioned object codec + encoding/rejection/failure vectors. Later Phase 4 adds KES key evolution and secret-key serialization.
+Phase 3: genesis `pqCrypto` gate (`src/pq/config.ts` + Shelley genesis parser). Later Phase 4 adds KES key evolution and secret-key serialization.

@@ -12,7 +12,7 @@ Plan: `docs/pq/PLAN.md`
 | 4 pool keys / opcert / KES | todo | |
 | 5 header parse / validate / forge | todo | |
 | 6 witnesses / credentials | todo | |
-| 7 PQ devnet genesis + multi-pool run | todo | |
+| 7 PQ devnet genesis + multi-pool run | todo | target the public Quantum Dingo testnet (quantum-dingo.uplc.dev) - genesis/topology published, Bean cross-client; see PLAN Phase 7 + docs/pq/DINGO_PQ_COST_NOTES.md |
 | 8 measurement + conformance report | todo | |
 | 9 Leios votes (defer) | todo | only with Leios on Gerolamo |
 

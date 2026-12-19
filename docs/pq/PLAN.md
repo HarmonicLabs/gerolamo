@@ -139,6 +139,7 @@ Rules: every vkey witness = pq signature object over tx hash; any pqcrypto signa
 
 ### Phase 7 — PQ devnet genesis + multi-pool run
 **Objective:** a PQ devnet that a Gerolamo node can run: genesis files + params + pools.
+**Public target (2026-12-18):** the Blink Labs **Quantum Dingo testnet** https://quantum-dingo.uplc.dev/ (Dingo `pq-prototype`; genesis files + peer topology published there, faucet, Bursa PQ keys). Mirror its genesis params exactly and join it for interop; Bean (zw3rk/bean) is a second independent client on the same PQ wire format - the best wire check. Cost/measurement numbers: `docs/pq/DINGO_PQ_COST_NOTES.md`.
 Files: `src/config/devnet-pq/` (or generated templates) `shelley-genesis.json` (`pqCrypto`, protocolVersion 12.0 major, limits 32768 / 65536 / 262144, maxKESEvolutions 62), `dijkstra-genesis.json` (from existing), `config.json` (`TestDijkstraHardForkAtEpoch: 0`), pool keys (FN-DSA-512 cold/KES, SLH-DSA committee), initial funds/stake.
 Run: 3 pools + relay on one host, Dijkstra from epoch 0, 1 s slots, 200-slot epochs; KES evolution past period 32 and opcert rotation included; header/block-fetch/forging timings measured against an Ed25519 baseline with the same parameters (Phase 8).
 **Tests:** devnet runs several epochs, blocks forged and adopted; KES evolution past period 32; opcert rotation; restart from store.

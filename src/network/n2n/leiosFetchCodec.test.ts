@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { toHex } from "@harmoniclabs/uint8array-utils";
 import {
+    decodeMsgBlock,
+    decodeMsgBlockRequest,
     decodeMsgBlockTxs,
     decodeMsgBlockTxsRequest,
+    encodeMsgBlock,
+    encodeMsgBlockRequest,
     encodeMsgBlockTxs,
     encodeMsgBlockTxsFull,
     encodeMsgBlockTxsRequest,
@@ -15,6 +19,10 @@ const bitmaps = new Map<number, bigint>([
     [64, 0x00ff000000000000n],
 ]);
 const txs = [new Uint8Array([0x82, 0x01, 0x02]), new Uint8Array([0x82, 0x03, 0x04])];
+
+function manifestTrailing(): Uint8Array {
+    return Uint8Array.from(Buffer.from("820102ff", "hex"));
+}
 
 describe("leios-fetch codec", () => {
     test("MsgBlockTxsRequest encodes sorted indefinite bitmaps and round-trips", () => {
@@ -77,5 +85,37 @@ describe("leios-fetch codec", () => {
     test("rejects a request-shaped message as a reply", () => {
         const encoded = encodeMsgBlockTxsRequest(point, bitmaps);
         expect(() => decodeMsgBlockTxs(encoded)).toThrow(/expected message tag 3/);
+    });
+    test("MsgBlockRequest encodes [0, point] and round-trips; origin is []", () => {
+        const encoded = encodeMsgBlockRequest(point);
+        const hex = toHex(encoded);
+        expect(hex.startsWith("820082193039582001")).toBe(true);
+        expect(hex.length).toBe(80); // 82 00 82 193039 5820 + 32 bytes
+        expect(decodeMsgBlockRequest(encoded)).toEqual({ point });
+        expect(toHex(decodeMsgBlockRequest(encodeMsgBlockRequest(point)).point.hash)).toBe(toHex(hash));
+
+        const origin = encodeMsgBlockRequest({ slot: 0, hash: new Uint8Array() });
+        expect(toHex(origin)).toBe("820080");
+        expect(decodeMsgBlockRequest(origin)).toEqual({ point: { slot: 0, hash: new Uint8Array() } });
+    });
+    test("MsgBlock encodes [1, raw manifest] with the manifest embedded, not byte-wrapped", () => {
+        const manifest = new Uint8Array([0x82, 0x01, 0x02]);
+        const encoded = encodeMsgBlock(manifest);
+        expect(toHex(encoded)).toBe("8201820102");
+        expect(decodeMsgBlock(encoded)).toEqual({ manifestRaw: manifest });
+
+        const indef = Uint8Array.from(Buffer.from("9f01820102ff", "hex"));
+        expect(decodeMsgBlock(indef)).toEqual({ manifestRaw: manifest });
+    });
+    test("MsgBlockRequest / MsgBlock reject wrong tags, extra elements and trailing bytes", () => {
+        expect(() => decodeMsgBlockRequest(Uint8Array.from(Buffer.from("8202820102", "hex")))).toThrow();
+        expect(() => decodeMsgBlockRequest(Uint8Array.from(Buffer.from("8100", "hex")))).toThrow();
+        expect(() => encodeMsgBlock(new Uint8Array(0))).toThrow();
+        expect(() => encodeMsgBlock(manifestTrailing())).toThrow();
+        expect(() => decodeMsgBlock(Uint8Array.from(Buffer.from("8202820102", "hex")))).toThrow();
+        expect(() => decodeMsgBlock(Uint8Array.from(Buffer.from("8201", "hex")))).toThrow();
+        expect(() => decodeMsgBlock(Uint8Array.from(Buffer.from("830101820102", "hex")))).toThrow();
+        expect(() => decodeMsgBlock(Uint8Array.from(Buffer.from("8201820102ff", "hex")))).toThrow();
+        expect(() => decodeMsgBlock(Uint8Array.from(Buffer.from("9f01820102", "hex")))).toThrow();
     });
 });

@@ -62,5 +62,14 @@ gets EB transactions through its injected `opts.leios.fetchTxs` hook
   - `encodeMsgBlockTxs(txs)` emits `[3, tx_list]`;
     `encodeMsgBlockTxsFull(point, bitmaps, txs)` emits
     `[3, point, bitmaps, tx_list]`; `decodeMsgBlockTxs(bytes)` accepts both.
+- Manifest half of protocol 19 (same file): `encodeMsgBlockRequest(point)` emits
+  `[0, point]`; `decodeMsgBlockRequest(bytes)` validates it (`820080` for origin,
+  `820082193039582001…` for a non-origin point). `encodeMsgBlock(manifestRaw)`
+  emits `[1, <manifest raw CBOR>]` — the manifest is embedded raw CBOR, not a
+  byte string (gouroboros `NewMsgBlock(cbor.RawMessage)` → `StructAsArray`);
+  `decodeMsgBlock(bytes)` accepts definite `82 01 …` and indefinite `9f 01 … ff`
+  and returns the exact manifest bytes.
 - `src/network/n2n/leiosFetchCodec.test.ts`: pins the request hex, indefinite
-  map framing, origin point, both reply shapes, and an indefinite `tx_list`.
+  map framing, origin point, both reply shapes, an indefinite `tx_list`, and the
+  manifest request/reply round-trips + rejections (wrong tag, extra elements,
+  trailing bytes).

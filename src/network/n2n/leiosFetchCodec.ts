@@ -156,3 +156,56 @@ export function decodeMsgBlockTxs(bytes: Uint8Array): MsgBlockTxs {
     }
     throw new Error(`leios-fetch: msgBlockTxs: expected 2 or 4 elements, got ${msg.array.length}`);
 }
+
+/** MsgBlockRequest = [0, point] — ask a leios-fetch peer for the EB manifest at `point`. */
+export function encodeMsgBlockRequest(point: LeiosPoint): Uint8Array {
+    return Cbor.encode(new CborArray([new CborUInt(0n), pointCbor(point)]));
+}
+
+export interface MsgBlockRequestMsg {
+    point: LeiosPoint;
+}
+
+export function decodeMsgBlockRequest(bytes: Uint8Array): MsgBlockRequestMsg {
+    const msg = parseMessage(bytes, "msgBlockRequest");
+    requireTag(msg, 0n, "msgBlockRequest");
+    if (msg.array.length !== 2) {
+        throw new Error(`leios-fetch: msgBlockRequest: expected 2 elements, got ${msg.array.length}`);
+    }
+    return { point: decodePoint(msg.array[1]) };
+}
+
+/**
+ * MsgBlock = [1, <manifest raw CBOR>] — the manifest is embedded raw CBOR, not a
+ * byte string (gouroboros `NewMsgBlock(cbor.RawMessage)`).
+ */
+export function encodeMsgBlock(manifestRaw: Uint8Array): Uint8Array {
+    if (manifestRaw.length === 0) throw new Error("leios-fetch: msgBlock: manifest is empty");
+    const parsed = Cbor.parseWithOffset(manifestRaw);
+    if (parsed.offset !== manifestRaw.length) throw new Error("leios-fetch: msgBlock: manifest has trailing CBOR bytes");
+    const out = new Uint8Array(2 + manifestRaw.length);
+    out[0] = 0x82; // definite 2-element array
+    out[1] = 0x01; // message tag MsgBlock
+    out.set(manifestRaw, 2);
+    return out;
+}
+
+export interface MsgBlockMsg {
+    manifestRaw: Uint8Array;
+}
+
+export function decodeMsgBlock(bytes: Uint8Array): MsgBlockMsg {
+    if (bytes.length < 3) throw new Error("leios-fetch: msgBlock: too short");
+    const indefinite = bytes[0] === 0x9f;
+    if (bytes[0] !== 0x82 && !indefinite) {
+        throw new Error(`leios-fetch: msgBlock: expected 2-element array, got head 0x${bytes[0].toString(16)}`);
+    }
+    if (bytes[1] !== 0x01) throw new Error("leios-fetch: msgBlock: expected message tag 1");
+    const end = indefinite ? bytes.length - 1 : bytes.length;
+    if (indefinite && bytes[end] !== 0xff) throw new Error("leios-fetch: msgBlock: missing indefinite-array break");
+    const manifestRaw = bytes.subarray(2, end);
+    if (manifestRaw.length === 0) throw new Error("leios-fetch: msgBlock: manifest is empty");
+    const parsed = Cbor.parseWithOffset(manifestRaw);
+    if (parsed.offset !== manifestRaw.length) throw new Error("leios-fetch: msgBlock: manifest has trailing CBOR bytes");
+    return { manifestRaw };
+}

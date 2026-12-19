@@ -52,11 +52,9 @@ export const STRICT_LEADER_CHECKS = {
     poolRegistered: true,
     vrfBinding: true,
     /**
-     * Forces σ strict everywhere. Otherwise it is strict when the snapshot is exact (`ledgerStateExact`:
-     * an LMDB store imported from a NewEpochState, whose snapshots are the ledger's — GetPoolDistr2 and
-     * GetStakeSnapshots byte-identical with cardano-node, every preview header of epochs 1419–1437
-     * clearing its threshold, bug 275) and reported otherwise: the from-genesis SQLite replays of node
-     * 3036 (2026-09-08) reported 41 canonical blocks just above our threshold (open item 3: snapshot ppm off).
+     * Forces σ strict everywhere. Otherwise it is strict whenever the LMDB store answers the ledger
+     * (`ledgerStakeReads`: snapshot import, SQLite seed or from-genesis — the store holds the epoch's
+     * snapshot), and reported otherwise (SQLite/dual: snapshots can be a few ppm off — open item 3).
      */
     sigma: false,
     /**
@@ -69,11 +67,9 @@ export const STRICT_LEADER_CHECKS = {
     /**
      * Forces `CounterOverIncrementedOCERT` (Praos, n > m + 1) strict everywhere. Otherwise it is strict
      * when m is the counter state as of the header's parent — the ledger store's state at the nearest
-     * held ancestor, overridden by the headers validated on the way (bug 276) — and that store is exact
-     * (`ledgerStateExact`); reported otherwise. The tip's counters lag a header checked ahead of apply
-     * (a pool that rotated twice inside that window would be rejected), and a store seeded from SQLite
-     * can hold stale counters: the producer's of 2026-09-30 had 520 for a pool the chain had moved to
-     * 524, and reported 525 as over-incremented.
+     * held ancestor, overridden by the headers validated on the way (bug 276) — and the LMDB store
+     * answers the ledger (`ledgerStakeReads`); reported otherwise (the tip's counters lag a header
+     * checked ahead of apply, and the SQLite/dual fallback can hold stale counters).
      */
     opcertOverIncrement: false,
 };
@@ -94,7 +90,7 @@ export const ledgerStoreCounters: CounterStateSource = {
 
 export interface LeaderCheckerOptions {
     counters?: CounterStateSource;
-    /** Are the stake snapshot and the counters exact (σ and the over-increment strict)? Default: `ledgerStateExact`. */
+    /** Are the stake snapshot and the counters exact (σ and the over-increment strict)? Default: strict whenever the LMDB store answers the ledger, else `ledgerStateExact` for the reason. */
     stateExact?: () => { exact: boolean; why: string };
 }
 
@@ -137,7 +133,7 @@ export class LeaderChecker {
 
     constructor(private readonly config: any, private readonly genesis: any, opts: LeaderCheckerOptions = {}) {
         this.counters = opts.counters ?? ledgerStoreCounters;
-        this.stateExact = opts.stateExact ?? ledgerStateExact;
+        this.stateExact = opts.stateExact ?? (() => (ledgerStakeReads() ? { exact: true, why: "" } : ledgerStateExact()));
     }
 
     /** Record a validated header's counter (headers whose VRF check is deferred are recorded at once: the opcert is verified). */

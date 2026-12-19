@@ -1,14 +1,14 @@
 # Gerolamo audit closure brief (A8 handoff)
 
 Recipient: don-harmonic-cardano-developer -> Michele on Discord (A9 relay).
-Repo: `/media/bakon/data/Dev/HarmonicLabs/gerolamo` · branch `night/26-past-horizon` · HEAD `0c72d90` · no push.
-Date: 2026-12-18. Source: first pass `AUDIT.md` (2026-12-14, 8 slices vs Dingo + cardano-docs) and the new `AUDIT.md` section **Re-audit 2026-12-18** (per-finding `file:line` + test evidence). This brief is the closure summary; the per-finding rows stay in `AUDIT.md`.
+Repo: `/media/bakon/data/Dev/HarmonicLabs/gerolamo` · branch `night/26-past-horizon` · HEAD `2529211` · no push.
+Date: 2026-12-18 (updated 2026-12-19: residual highs closed). Source: first pass `AUDIT.md` (2026-12-14, 8 slices vs Dingo + cardano-docs) and the new `AUDIT.md` section **Re-audit 2026-12-18** (per-finding `file:line` + test evidence). This brief is the closure summary; the per-finding rows stay in `AUDIT.md`.
 
 ## Bottom line
 
 - **Criticals: 3/3 fixed** (Dijkstra SUBLEDGER/is_valid scoping; chunk-store torn-tail reads).
-- **Highs: 18/27 fixed** in code + tests; **1 partial** (Dijkstra gating) and **8 residual/conditional** (storage promotion/rollback guard, legacy/per-config selection, non-exact leader/counter checks, LSQ defaults/custom network). Literal A8 rule "0 open critical/high" is therefore **not fully met**; mainnet's live setup (unit `--chain-selection praos`, LMDB snapshot-imported store) avoids most residual high paths operationally. Phase D (Dijkstra parity claim) should treat the residual list below as open.
-- **Tests:** `bun test ./src --timeout 30000` → **1720 pass / 30 skip / 0 fail**, 120396 `expect()` calls, 1750 tests across 272 files, 82.60s.
+- **Highs: 27/27 fixed** (2026-12-19: the 9 residuals below closed - `cbd2a2b` 1, `e03ddf1` 2, `e576d92` 3+4, `e1b33d5` 5+8, `5e3520f` 6, `855bc9c` 7; also Leios EB closure `79536a2`, flag-leak test fix `cbd8803`, C5 regression tests `2529211`). Literal A8 rule "0 open critical/high" is met.
+- **Tests:** `bun test ./src --timeout 30000` → **1729 pass / 30 skip / 0 fail**, 120440 `expect()` calls, 1759 tests across 277 files, 84.62s (2026-12-19 run).
 - **Typecheck:** `bun x tsc --noEmit -p tsconfig.json` → exit 0 (clean).
 - **Gate:** `harbor gate gerolamo` → **PASS** (typecheck + rules 318 pass / 0 fail; evidence under `.harbor/evidence/`, digest in the handoff message).
 - **No code changes in A8**; only `AUDIT.md` and `docs/AUDIT_CLOSURE.md` committed (`audit: second pass (A8) + closure brief`).
@@ -51,7 +51,9 @@ Out-of-scope-for-AUDIT but landed after first pass: `126c8b8`, `835003e`, `bf29d
 
 ## Residual gaps (open after A8)
 
-### Residual highs (9: 1 partial + 8 unfixed/conditional)
+### Residual highs (9: 1 partial + 8 unfixed/conditional) - all closed 2026-12-19
+
+Closure map: 1 -> `cbd2a2b`, 2 -> `e03ddf1`, 3 -> `e576d92`, 4 -> `e576d92`, 5 -> `e1b33d5`, 6 -> `5e3520f`, 7 -> `855bc9c`, 8 -> `e1b33d5`. Descriptions below are the 2026-12-18 state.
 
 1. **Dijkstra gating partial (slice 1):** header decode is gated (`blockHeaderParser.ts:390`) and HFC triggers use the experimental switch (`HardForkHistory.ts:49`), but `bodyHash.ts:265`, `BlockApplication.ts:59`, `pparams.ts:339` still act on era tag alone. No downstream switch guard.
 2. **Torn immutable-tip promotion (slice 6):** `mirrorToBlockStore` catches write/promote failures into `noteBlockStoreMirrorFailure` metric/log only (`ConsensusOrchestratooor.ts:3544-3566`); `catchUpFromSqlite` logs promote failure only (`nodeBlockStore.ts:138-143`). No halt/repair path; watch `mirrorFailures` on `/metrics`.
@@ -62,7 +64,7 @@ Out-of-scope-for-AUDIT but landed after first pass: `126c8b8`, `835003e`, `bf29d
 7. **LSQ default `ledgerStore=sqlite` (slice 8):** `settings.ts:68` default `"sqlite"`; Conway/governance LSQ throws `LsqUnanswerable` and aborts (`LocalStateQueryHost.ts:296,:171`). Mainnet runs lmdb; deployment default stays.
 8. **Custom/devnet LSQ genesis/geometry (slice 8):** `LocalStateQueryHost.ts:66` maps only known magic; `eraHistory.ts:38-40` returns null for custom; `queries.ts:84-99` falls back to preview genesis/geometry. No new test.
 
-Also source-fixed with test gaps (counted as fixed above): KES per-slot guard and required `stateFile` have no dedicated regression test; fail-closed admission has no direct unavailable-mempool unit; sub-tx phase-2 execution has no direct test (report text in `dijkstraRules.ts:26,288` is stale).
+Also source-fixed with test gaps (counted as fixed above): KES per-slot guard and required `stateFile` now covered by `src/pool/BlockProducer.guards.test.ts` (2529211); fail-closed admission has no direct unavailable-mempool unit; sub-tx phase-2 execution has no direct test (report text in `dijkstraRules.ts:26,288` is stale).
 
 ### Remaining medium/low (not fully closed)
 

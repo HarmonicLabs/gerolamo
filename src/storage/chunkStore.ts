@@ -334,7 +334,7 @@ export class ChunkStore {
     // ---------------------------------------------------------------- write side
 
     /** Load the last chunk's index into the append mirror and trim torn trailing bytes. */
-    private async recoverTail(): Promise<void> {
+    async recoverTail(): Promise<void> {
         const chunkNo = this.chunkNos[this.chunkNos.length - 1];
         if (chunkNo === undefined) return;
         const priPath = this.path(chunkNo, "primary"), secPath = this.path(chunkNo, "secondary"), chunkPath = this.path(chunkNo, "chunk");

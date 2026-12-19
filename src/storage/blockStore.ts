@@ -130,25 +130,37 @@ export class BlockStore {
         const chain = this.volatileChain(tipHash); // newest first
         const oldestFirst = chain.slice().reverse();
         const toPromote = oldestFirst.slice(0, Math.max(0, oldestFirst.length - k));
-        const imm = await this.chunks.tip();
-        const batch: Array<{ slot: number; hash: Uint8Array; bytes: Uint8Array; isEbb: boolean }> = [];
-        for (const b of toPromote) {
-            if (imm && b.slot <= imm.slot && batch.length === 0) continue; // already immutable (re-run after a crash)
-            if (batch.length === 0 && imm && b.prevHash && !Buffer.from(b.prevHash).equals(Buffer.from(imm.hash))) {
-                // The first block to promote must extend the immutable tip: anything else means the
-                // volatile chain does not connect and promotion would corrupt the chunk store.
-                if (b.slot > imm.slot) throw new Error(`promote: block ${Buffer.from(b.hash).toString("hex").slice(0, 16)} at slot ${b.slot} does not extend the immutable tip ${Buffer.from(imm.hash).toString("hex").slice(0, 16)} (slot ${imm.slot})`);
+        for (let attempt = 0; ; attempt++) {
+            const imm = await this.chunks.tip();
+            const batch: Array<{ slot: number; hash: Uint8Array; bytes: Uint8Array; isEbb: boolean }> = [];
+            for (const b of toPromote) {
+                if (imm && b.slot <= imm.slot && batch.length === 0) continue; // already immutable (re-run after a crash)
+                if (batch.length === 0 && imm && b.prevHash && !Buffer.from(b.prevHash).equals(Buffer.from(imm.hash))) {
+                    // The first block to promote must extend the immutable tip: anything else means the
+                    // volatile chain does not connect and promotion would corrupt the chunk store.
+                    if (b.slot > imm.slot) throw new Error(`promote: block ${Buffer.from(b.hash).toString("hex").slice(0, 16)} at slot ${b.slot} does not extend the immutable tip ${Buffer.from(imm.hash).toString("hex").slice(0, 16)} (slot ${imm.slot})`);
+                }
+                batch.push({ slot: b.slot, hash: b.hash, bytes: b.bytes, isEbb: b.eraTag === 0 });
             }
-            batch.push({ slot: b.slot, hash: b.hash, bytes: b.bytes, isEbb: b.eraTag === 0 });
+            // The volatile copies are durable before anything moves, then one write + fsync per chunk file (bug 384).
+            await this.volatile.flush();
+            if (batch.length) {
+                try {
+                    await this.chunks.appendMany(batch);
+                } catch (err) {
+                    if (attempt > 0) throw err;
+                    // A failed append can leave a torn tail (e.g. chunk+secondary written, primary not):
+                    // trim it back to the last indexed block and retry once from the new tip.
+                    await this.chunks.recoverTail();
+                    continue;
+                }
+            }
+            const promoted = batch.length;
+            const tip = await this.chunks.tip();
+            const immutableSlot = tip ? tip.slot : -1;
+            if (promoted) await this.volatile.gc(immutableSlot);
+            return { promoted, immutableSlot };
         }
-        // The volatile copies are durable before anything moves, then one write + fsync per chunk file (bug 384).
-        await this.volatile.flush();
-        if (batch.length) await this.chunks.appendMany(batch);
-        const promoted = batch.length;
-        const tip = await this.chunks.tip();
-        const immutableSlot = tip ? tip.slot : -1;
-        if (promoted) await this.volatile.gc(immutableSlot);
-        return { promoted, immutableSlot };
     }
 
     /** Blocks on the chain ending at `tipHash` with slot in [fromSlot, toSlot], ascending (immutable part then volatile part). */

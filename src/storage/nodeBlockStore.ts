@@ -48,6 +48,7 @@ export function primaryBlockStore(): BlockStore | null {
 }
 
 let mirrorFailureCount = 0;
+let broken = false;
 
 /** A block-store write/promote failed: writes are not landing (surfaced as blockStore.mirrorFailures). */
 export function noteBlockStoreMirrorFailure(): number {
@@ -56,6 +57,15 @@ export function noteBlockStoreMirrorFailure(): number {
 
 export function blockStoreMirrorFailures(): number {
     return mirrorFailureCount;
+}
+
+/** Latch that a promote failed even after the tail-repair retry: the chunk store needs repair/restart. */
+export function markBlockStoreBroken(): void {
+    broken = true;
+}
+
+export function blockStoreBroken(): boolean {
+    return broken;
 }
 
 export function resolveBlockStoreDir(config: NodeBlockStoreConfig): string | null {
@@ -138,7 +148,9 @@ export async function catchUpFromSqlite(store: BlockStore, k: number): Promise<{
         try {
             promoted = (await store.promote(tipHash, k)).promoted;
         } catch (err) {
-            log.warn(`Block store promote after catch-up failed: ${(err as Error).message}`);
+            noteBlockStoreMirrorFailure();
+            markBlockStoreBroken();
+            log.error(`Block store promote after catch-up failed (tail repair retry also failed): ${(err as Error).message}`);
         }
     }
     if (copied || promoted) log.info(`Block store catch-up: ${copied} block(s) copied from SQLite, ${promoted} promoted into chunks${tipSlot != null ? `, tip slot ${tipSlot}` : ""}`);

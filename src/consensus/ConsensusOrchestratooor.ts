@@ -5,7 +5,7 @@ import { nonceFactsOf } from "../utils/nonceReplay";
 import { checkEpochStartState, type EpochStartCheck } from "./nonceStartCheck";
 import { logger } from "../utils/logger";
 import type { BlockStore } from "../storage/blockStore";
-import { blockStoreMode, flushPrimaryBlockStore, noteSelectedTip, primaryBlockStore, noteBlockStoreMirrorFailure } from "../storage/nodeBlockStore";
+import { blockStoreMode, flushPrimaryBlockStore, markBlockStoreBroken, noteSelectedTip, primaryBlockStore, noteBlockStoreMirrorFailure } from "../storage/nodeBlockStore";
 import { getSelectedTipHash, rollbackSelectedTip, setSelectedTipHash, tipHashes } from "../storage/blockReads";
 import { prevHashOf } from "../storage/volatileStore";
 import { locateHeader } from "../storage/chunkFormat";
@@ -3566,7 +3566,8 @@ export class ConsensusOrchestrator {
             if (r.promoted) logger.debug(`Block store: ${r.promoted} block(s) promoted into chunks, immutable slot ${r.immutableSlot}`);
         } catch (err) {
             const failures = noteBlockStoreMirrorFailure();
-            const msg = `Block store write failed (writes are not landing in the chunk store; a torn tail can corrupt the nonce replay): ${(err as Error).message}`;
+            markBlockStoreBroken();
+            const msg = `Block store write failed after tail-repair retry (writes are not landing in the chunk store; a torn tail can corrupt the nonce replay): ${(err as Error).message}`;
             if (failures === 1 || failures % 100 === 0) logger.error(`${msg} (failure ${failures})`);
             else logger.debug(msg);
         }

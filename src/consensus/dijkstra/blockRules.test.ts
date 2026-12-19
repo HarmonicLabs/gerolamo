@@ -1,10 +1,11 @@
-import { describe, expect, test, beforeAll } from "bun:test";
+import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { Address, Credential, CredentialType, PubKeyHash, Value } from "@harmoniclabs/cardano-ledger-ts";
 import { fromHex } from "@harmoniclabs/uint8array-utils";
 import { evaluateShelleyBlockWithInputs, shelleyBlockOverlay, shelleyBlockReads, type BlockRuleInputs } from "../rules/blockRulesPure";
 import type { ResolvedUtxo } from "../rules/resolvedUtxo";
 import { setExperimentalHardForks } from "../hfc/experimental";
 beforeAll(() => setExperimentalHardForks(true));
+afterAll(() => setExperimentalHardForks(false));
 
 /** Era-8 blocks through the block rules (bugs 427..429): sub-transactions, overlay, BBODY checks. */
 const KEY_A = "aa".repeat(28), KEY_B = "bb".repeat(28), TXH = "cd".repeat(32), TOP = "ce".repeat(32), SUBH = "ef".repeat(32), TX2 = "f0".repeat(32);

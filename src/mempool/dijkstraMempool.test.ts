@@ -1,4 +1,4 @@
-import { describe, expect, test, beforeAll } from "bun:test";
+import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { Cbor, CborArray } from "@harmoniclabs/cbor";
 import { Address, Credential, CredentialType, DijkstraTx, DijkstraTxBody, DijkstraTxOut, DijkstraTxWitnessSet, DijkstraUTxO, PubKeyHash, Value } from "@harmoniclabs/cardano-ledger-ts";
 import { blake2b_256 } from "@harmoniclabs/crypto";
@@ -14,6 +14,7 @@ import type { EpochBodyParams } from "../consensus/epochParams";
 import { assembleBody, splitTx } from "../pool/bodyAssembly";
 import { setExperimentalHardForks } from "../consensus/hfc/experimental";
 beforeAll(() => setExperimentalHardForks(true));
+afterAll(() => setExperimentalHardForks(false));
 import { EMPTY_BODY, dijkstraBlockBodyFromSegments } from "../pool/forge";
 import { TxContext } from "../consensus/plutus/context";
 import { DList } from "../consensus/plutus/data";

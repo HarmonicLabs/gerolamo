@@ -8,7 +8,7 @@ Plan: `docs/pq/PLAN.md`
 | 0 Spec pin + conformance matrix | done | Conformance contract in PLAN.md §2; Dingo #7792 open; pins dingo `a44c5f9a`, gouroboros `ab1345fc`, bursa `84217129` |
 | 1 PQ primitives (+ KATs) | partial (spike) | verify/sign for all five schemes; KATs green; see Phase 1 notes below |
 | 2 `src/pq/object.ts` CIP-0206 codec | done | alg table + codec; 8 encoding + 8 rejection vectors; see Phase 2 notes |
-| 3 genesis `pqCrypto` gate | todo | |
+| 3 genesis `pqCrypto` gate | done | `src/pq/config.ts` + genesis load check at src/utils/paths.ts; see Phase 3 notes |
 | 4 pool keys / opcert / KES | todo | |
 | 5 header parse / validate / forge | todo | |
 | 6 witnesses / credentials | todo | |
@@ -35,5 +35,12 @@ Implemented `src/pq/alg.ts` (alg/kind table incl. local `0xF001`/`0xF101`/`0xF10
 - Predicates `isObject`, `isSignatureObject`, `isSignaturePublicKeyObject`, `isKESSignatureObject`.
 - **Tests**: `bun test ./src/pq --timeout 30000` -> 19 pass / 371 expect calls / 6 files; `bun x tsc --noEmit -p tsconfig.json` clean. All 8 encoding vectors decode and re-encode byte-identically; all 8 rejection vectors throw; local ids round-trip incl. LaV proof range 1..24576 and VoteList sig range 1..2 MiB.
 
+## Phase 3 notes
+Implemented `src/pq/config.ts` (`PQConfig`, `CLASSICAL_PQ_CONFIG`, `pqConfigFromGenesis`) and the `pqCrypto` field on `ShelleyGenesisConfig` (`src/types/ShelleyGenesisTypes.ts`):
+- absent / `enabled:false` -> classical (no effect on existing networks); enabled requires a 64-hex-char `vrfParamsSeed` (32 B -> `vrfSeed`), `kes` defaults to `sum6-fn-dsa-512` (`0xF101`) or `hashed-compact-sum6-fn-dsa-512` (`0xF102`), `leiosVotes` optional (`fn-dsa-512` -> `0xF001`, empty/null keeps BLS), `opcertReuse` bool default false. Unknown names and malformed types throw.
+- The genesis loader (`getShelleyGenesisConfig` in `src/utils/paths.ts`) calls `pqConfigFromGenesis` so a malformed gate fails at load; classical genesis unchanged.
+- **Tests**: `bun test ./src/pq --timeout 30000` -> 25 pass / 396 expect calls / 7 files; `bun x tsc --noEmit -p tsconfig.json` clean. Gate variants (absent, disabled, defaults, explicit KES/Leios/opcertReuse, bad seed, unknown names), plus preview genesis no-gate check and gated JSON round-trip.
+- Gate-off PQ witness rejection lands with Phase 6 witness checks.
+
 ## Next action
-Phase 3: genesis `pqCrypto` gate (`src/pq/config.ts` + Shelley genesis parser). Later Phase 4 adds KES key evolution and secret-key serialization.
+Phase 4: PQ pool keys, opcert and KES (`FN-DSA-512` + `Sum6KES`) per PLAN section 4.

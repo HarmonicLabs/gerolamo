@@ -30,6 +30,15 @@ export interface ShelleyProtocolParams {
     a0: number; // Pool influence factor (Ledger Spec §5.2)
 }
 
+/** Shelley genesis `pqCrypto` gate (CIP-0206 / PQ Dijkstra devnet). */
+export interface ShelleyPqCryptoConfig {
+    enabled?: boolean;
+    vrfParamsSeed?: string; // 64 hex chars = 32 bytes (LaV-128-FS setup seed)
+    kes?: string; // "sum6-fn-dsa-512" (default) | "hashed-compact-sum6-fn-dsa-512"
+    leiosVotes?: string; // "fn-dsa-512"; empty/missing keeps BLS
+    opcertReuse?: boolean;
+}
+
 export interface ShelleyGenesisConfig {
     activeSlotsCoeff: number; // Active slot coefficient (f), typically 0.05 (Ouroboros Praos §5.2.1)
     protocolParams: ShelleyProtocolParams; // Protocol parameters for ledger and consensus
@@ -45,4 +54,5 @@ export interface ShelleyGenesisConfig {
     slotLength: number; // Slot duration in seconds, e.g., 1 for Babbage+ (Ledger Spec §5.2)
     maxKESEvolutions: number; // Maximum KES key evolutions, e.g., 62 (~90 days) (Ouroboros Praos §4.8.2)
     securityParam: number; // Security parameter (k), e.g., 108 for rollback protection (Ouroboros Praos §5.4)
+    pqCrypto?: ShelleyPqCryptoConfig; // Post-quantum gate; absent/false = classical (PQ witness objects rejected)
 }

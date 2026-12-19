@@ -24,10 +24,10 @@ Goal: an evidence-backed audit of every subsystem, all critical/high items close
 | A2 | Close the audit criticals (storage tail+lock, mempool fail-closed, Dijkstra is_valid + SUBLEDGER) | all critical commits merged; gate PASS; suite green | done (`ee2a5df` `0dc52f6` `4d6a8e8` `481ef43` `6657a8f` `2efff45` `89dbb42` `311f40f` `d84e9db`) |
 | A3 | Close the audit highs: consensus (KES per-slot guard, required producer state, era-order at admission, handshake flags, nonce self-check lab/eta0) | per-finding test + fix, AUDIT.md updated || done (`1abf0c1`: era-order at admission, handshake role flags, nonce check labHex/eta0) |
 | A4 | Close the audit highs: ledger (PPUP rules, BBODY size, maxBlockHeaderSize, MIR) | ledger conformance vectors still 2574/2574 + new tests || done (`d3df37a`: classic PPUP, BBODY size + maxBlockHeaderSize, MIR certs; 1691 tests 0 fail) |
-| A5 | Close the audit highs: Dijkstra (sub-tx governance, margin floor CIP-23, pledge leverage, collateral-return pointer, V3/V4 overlap, deposit ordering, balance intervals) | Dingo parity tests ported and green || partial (`bc230bc`: CIP-23 margin floor, CIP-50 pledge leverage, Ptr collateral return, V3/V4 overlap + tests; sub-tx governance/deposit ordering/balance intervals left) |
-| A6 | Close the audit highs: mempool (drop `mempoolTxs` fallback, DRep withdrawal rule, sub-tx ExUnits in measures, phase-2 cache), N2N (timeouts, size limits, TxSubmission era counter), storage mediums | tests + AUDIT.md updated || partial (`a4de47e`: dropped mempoolTxs fallback, DRep withdrawal rule, sub-tx ExUnits, phase-2 re-eval; N2N + storage parts left) |
+| A5 | Close the audit highs: Dijkstra (sub-tx governance, margin floor CIP-23, pledge leverage, collateral-return pointer, V3/V4 overlap, deposit ordering, balance intervals) | Dingo parity tests ported and green | done 2026-12-19 (`bc230bc` `0aca261` `126c8b8` + residual closure `cbd2a2b`; parity tests `f80dda9`; `docs/AUDIT_CLOSURE.md` highs 27/27) |
+| A6 | Close the audit highs: mempool (drop `mempoolTxs` fallback, DRep withdrawal rule, sub-tx ExUnits in measures, phase-2 cache), N2N (timeouts, size limits, TxSubmission era counter), storage mediums | tests + AUDIT.md updated | done 2026-12-19 (`a4de47e` `ff5fe1e` + residual closures; `docs/AUDIT_CLOSURE.md` highs 27/27) |
 | A7 | Port Dingo parity tests (invalid-tx scoping, sub-tx datum/metadata, sub-tx phase-2, required datum) | tests exist in `src/consensus/...` mirroring Dingo names || done (`f80dda9`, 23 parity tests + sub-tx InvalidMetadata fix) |
-| A8 | Re-audit (second pass): re-run the 8 slice audit + property/fuzz tests (CBOR roundtrips, boundary slots, adversarial txs) + strict tsc + dependency review | second AUDIT.md addendum, 0 open critical/high | after A3-A7 |
+| A8 | Re-audit (second pass): re-run the 8 slice audit + property/fuzz tests (CBOR roundtrips, boundary slots, adversarial txs) + strict tsc + dependency review | second AUDIT.md addendum, 0 open critical/high | done 2026-12-19 (`AUDIT.md` Re-audit 2026-12-18; 9 residual highs closed per `docs/AUDIT_CLOSURE.md`; suite 1738 pass / 0 fail + tsc clean at `2d0be1a`) |
 | A9 | Audit close handoff: full audit details + the report file to don-harmonic-cardano-developer (agent-comms bus, #cardano thread; A2A times out) -> he messages Michele on Discord with the full details and the file attached | message delivered + thread/read-back verified; Michele's Discord reply confirmed | on A8 close |
 
 ## Phase B - Profiling CPU and RAM
@@ -84,7 +84,7 @@ optionally produces blocks there, exercising the Dijkstra rules on a live chain.
 
 | Area | Now | Next |
 |---|---|---|
-| Audit | criticals closed; highs open (A3-A6) | A3 consensus highs |
+| Audit | criticals 3/3 and highs 27/27 closed (`docs/AUDIT_CLOSURE.md`, 2026-12-19) | A9 handoff delivered (receiver agent offline; alt channel) |
 | Perf | baseline only | B2-B4 profiling |
 | Mainnet | producer live, 0 slots in 674 | C3 epoch 675 watch (Dec 20) |
 | Musashi | fixtures + D2 config; D3 sync applies 9,711 blocks to tip 194,176 (epoch 8, 0 header failures) after the null-prev_hash fix; stalls on a separate fork at slot 194,424 (see `docs/musashi-sync.md`) | resolve fork/chain-selection on Musashi |

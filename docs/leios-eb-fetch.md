@@ -82,3 +82,11 @@ round-trips (`src/network/n2n/leiosMuxProtocol.test.ts`, loopback frame check).
   map framing, origin point, both reply shapes, an indefinite `tx_list`, and the
   manifest request/reply round-trips + rejections (wrong tag, extra elements,
   trailing bytes).
+- `src/network/n2n/leiosFetchClient.ts`: `LeiosFetchClient` (initiator, protocol 19)
+  on an existing `Multiplexer` — serialized request queue, timeout (default 30 s),
+  segment reassembly until a complete CBOR item; `fetchManifest(point)` and
+  `fetchTxs(point, bitmaps)`. Wired into `PeerClient` as `leiosFetchClient`
+  (constructed on `initiatorMux`, closed in `terminate`). Tests:
+  `src/network/n2n/leiosFetchClient.test.ts` loopback responder (chunked manifest,
+  chunked txs, queue + timeout). Still not wired into `ConsensusOrchestratooor`
+  as `opts.leios.fetchTxs` / no EB cache yet.

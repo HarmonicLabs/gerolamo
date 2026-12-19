@@ -60,8 +60,11 @@ of RB 259,272 (`leiosCertificate` present, 0 body txs). That output is produced 
   inputs are a no-op while produced outputs still land in UTxO.
 - Missing announcement, unavailable EB (nil fetcher), or announcement mismatch logs an
   error and throws **before** applying anything, so no partial closure is written.
-- Stubbed: the default `noLeiosEbFetcher` returns `null`; no N2N protocol-19 request
-  or local EB cache exists yet (`shortcut:` comment in `BlockApplication.ts`). Next
+- Progress since: the protocol-19 wire codec (manifest + txs) and `LeiosFetchClient`
+  are in place (`src/network/n2n/leiosFetchCodec.ts`, `leiosFetchClient.ts`, wired
+  into `PeerClient`), but the default `noLeiosEbFetcher` still returns `null`, there
+  is no local EB cache, and `ConsensusOrchestratooor`/`state/legacy.ts` do not pass
+  a real `opts.leios.fetchTxs` yet (`shortcut:` comment in `BlockApplication.ts`). Next
   step: add leios-fetch protocol 19 to the N2N client, fetch `MsgBlock` manifest then
   `MsgBlockTxs` (bitmap all entries, gated on `MsgBlockTxsOffer`), persist EB
   manifest/txs keyed by hash, and pass a real `opts.leios.fetchTxs` (wired through

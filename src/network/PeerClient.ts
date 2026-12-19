@@ -29,6 +29,7 @@ import type { ShelleyGenesisConfig } from "../types/ShelleyGenesisTypes";
 import type { PeerAddress } from "@harmoniclabs/ouroboros-miniprotocols-ts";
 import { initiatorOnly, peerSharingAdvertised } from "./nodeRole";
 import { initiatorSideMux } from "./n2n/N2NDirection";
+import { LeiosFetchClient } from "./n2n/leiosFetchClient";
 import { duplexActivity, duplexPullingSince, duplexRespondersEnabled, startDuplexResponders, type DuplexResponders } from "./n2n/DuplexResponders";
 import { ChainSyncPipeline } from "./ChainSyncPipeline";
 
@@ -114,6 +115,7 @@ export class PeerClient implements IPeerClient {
     readonly blockFetchClient: BlockFetchClient;
     readonly keepAliveClient: KeepAliveClient;
     readonly peerSharingClient: PeerSharingClient;
+    readonly leiosFetchClient: LeiosFetchClient;
     readonly config: GerolamoConfig;
     peerSlotNumber: number | null;
     private readonly keepAliveGate = new KeepAliveGate();
@@ -260,6 +262,7 @@ export class PeerClient implements IPeerClient {
         this.blockFetchClient = new BlockFetchClient(this.initiatorMux);
         this.keepAliveClient = new KeepAliveClient(this.initiatorMux);
         this.peerSharingClient = new PeerSharingClient(this.initiatorMux);
+        this.leiosFetchClient = new LeiosFetchClient(this.initiatorMux);
         this.sharedMempool = GlobalSharedMempool.getInstance();
         this.txSubmitClient = new TxSubmitClient(
             this.initiatorMux,
@@ -359,6 +362,11 @@ export class PeerClient implements IPeerClient {
         }
         try {
             this.peerSharingClient.done();
+        } catch {
+            /* */
+        }
+        try {
+            this.leiosFetchClient.close();
         } catch {
             /* */
         }

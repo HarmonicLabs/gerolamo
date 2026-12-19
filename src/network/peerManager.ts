@@ -367,6 +367,20 @@ function getPeerAccessor(): PeerAccessor {
             }
             return clientsByKey.values().next().value ?? null;
         },
+        hotPeers(): PeerClient[] {
+            const out: PeerClient[] = [];
+            const add = (c: unknown) => {
+                if (c && !out.includes(c as PeerClient)) out.push(c as PeerClient);
+            };
+            if (governor) {
+                for (const key of governor.snapshot().hotKeys) {
+                    add(governor.getClientByIdOrKey(key) ?? clientsByKey.get(key) ?? clientsById.get(key));
+                }
+                return out;
+            }
+            for (const c of clientsByKey.values()) if (c.isSyncing) out.push(c);
+            return out;
+        },
     };
 }
 

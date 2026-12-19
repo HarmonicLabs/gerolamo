@@ -8,13 +8,19 @@ import { addDonationToPot, addFeeToPot } from "../db/leaderState";
 import {
     getByronTxPayloads,
     getHeaderPrevHashHex,
+    getHeaderSlot,
     getShelleyTxBodies,
     isByronBlock,
 } from "../utils/eraAccessors";
 
-import { toHex } from "@harmoniclabs/uint8array-utils";
+import { fromHex, toHex } from "@harmoniclabs/uint8array-utils";
 
-export interface LeiosEbRef { hash: Uint8Array; size: number }
+export interface LeiosEbRef {
+    hash: Uint8Array;
+    size: number;
+    /** Point of the ranking block whose header announced this EB (protocol-19 fetch key). */
+    point?: { slot: number; hash: Uint8Array };
+}
 export type LeiosEbTxFetcher = (ref: LeiosEbRef, slot: number) => Promise<readonly DijkstraTx[] | null> | readonly DijkstraTx[] | null;
 // shortcut: no leios-fetch (N2N mini-protocol 19) client yet; callers pass opts.leios.fetchTxs, upgrade when N2N speaks protocol 19.
 export const noLeiosEbFetcher: LeiosEbTxFetcher = () => null;
@@ -28,7 +34,10 @@ async function parentEbAnnouncement(block: any, override?: LeiosEbRef | null): P
     if (!row) return null;
     const parent = MultiEraBlock.fromCbor(row[6] as Uint8Array).block as any;
     const ann = parent?.header?.body?.ebAnnouncement ?? null;
-    return ann ? { hash: ann.hash, size: Number(ann.size) } : null;
+    if (!ann) return null;
+    const slotCol = Number(row[2]);
+    const pointSlot = Number.isFinite(slotCol) && slotCol > 0 ? slotCol : Number(getHeaderSlot(parent.header as any));
+    return { hash: ann.hash, size: Number(ann.size), point: { slot: pointSlot, hash: fromHex(prev) } };
 }
 
 /**

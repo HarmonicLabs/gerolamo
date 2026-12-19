@@ -119,10 +119,14 @@ import { applyOverlays, gatherShelleyBlockInputs, shelleyBlockOverlay, shelleyBl
 import type { BlockRulesResult } from "./workers/validationJob";
 import { ApplyProfile, type ProfileSnapshot } from "./applyProfile";
 import { resolveValidationPolicy } from "./validationPolicy";
+import { createLeiosEbFetcher } from "./leiosEbFetcher";
+import type { LeiosEbTxFetcher } from "./BlockApplication";
 
 export interface PeerAccessor {
     getPeer(peerId: string): PeerClient | null;
     pickHotPeer(): PeerClient | null;
+    /** All currently hot clients (used to fetch Leios endorser blocks over leios-fetch). */
+    hotPeers?(): PeerClient[];
 }
 
 /** Point handed to the range scheduler (from a validated ChainSync header). */
@@ -322,6 +326,8 @@ export class ConsensusOrchestrator {
     private readonly verifiedIdentities = new WeakMap<BlockFetchBlock, ReturnType<typeof headerIdentityOfBlock>>();
     /** Witness verdicts per fetched block, started when the range arrives so the apply loop never waits on the pool per block. */
     private readonly preWitness = new WeakMap<BlockFetchBlock, Promise<BlockWitnessResult>>();
+    /** Leios EB fetcher over N2N leios-fetch (protocol 19); caches by EB hash. */
+    private readonly leiosFetcher: LeiosEbTxFetcher;
 
     constructor(
         config: GerolamoConfig,
@@ -329,6 +335,13 @@ export class ConsensusOrchestrator {
     ) {
         this.config = config;
         this.peers = peers;
+        this.leiosFetcher = createLeiosEbFetcher({
+            peers: () => {
+                const hot = this.peers.hotPeers?.() ?? [];
+                const picked = this.peers.pickHotPeer();
+                return picked && !hot.includes(picked) ? [...hot, picked] : hot;
+            },
+        });
         this.pool = new ValidationPool(resolveWorkerCount(config.validation?.workers));
         this.startWorkerHeapSampling();
         // A complete ledger has every input a block spends; a missing one is a bug or a
@@ -3331,6 +3344,7 @@ export class ConsensusOrchestrator {
                 era: multiEraBlock.era,
                 knownInputs,
                 govActionLifetime: epochParams?.raw?.gov_action_lifetime != null ? Number(epochParams.raw.gov_action_lifetime) : undefined,
+                leios: { fetchTxs: this.leiosFetcher },
             }));
             // Blockfrost block-level indexes (bug 500): bytes to the explorer worker, decoded there.
             await indexBlock(blockMessage.blockData, { hash: blockHeaderHash, slot: Number(blockSlot), height: blockNo });

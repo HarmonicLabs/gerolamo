@@ -95,3 +95,17 @@ index ecf0ddf..e421a1c 100644
 +    return { messages: messages, rest: message };
  }
 +exports.unwrapMultiplexerMessagesRest = unwrapMultiplexerMessagesRest;
+diff --git a/dist/protocols/handshake/HandshakeClient.js b/dist/protocols/handshake/HandshakeClient.js
+--- a/dist/protocols/handshake/HandshakeClient.js
++++ b/dist/protocols/handshake/HandshakeClient.js
+@@ -296,7 +296,9 @@ function normalizeProposeArg(arg, isN2N, opts) {
+     if (opts === void 0) { opts = defaultProposeOpts; }
+     if (typeof arg === "number")
+         return normalizeProposeArg({ networkMagic: arg }, isN2N);
+-    if ((0, HandshakeVersionTable_1.isVersionTableMap)(arg))
++    if (arg && typeof arg === "object" && Object.keys(arg).every(function (k) {
++        return /^[0-9]+$/.test(k) && arg[k] instanceof VersionData_1.VersionData;
++    }))
+         return (0, HandshakeVersionTable_1.normalizeVersionTableMap)(arg);
+     var allVersions = isN2N ? [
+         7, 8, 9, 10, 11, 12, 13, 14

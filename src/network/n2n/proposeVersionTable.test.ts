@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Cbor, CborArray, CborMap, CborUInt } from "@harmoniclabs/cbor";
-import { HandshakeProposeVersion } from "@harmoniclabs/ouroboros-miniprotocols-ts";
+import { HandshakeClient, HandshakeProposeVersion } from "@harmoniclabs/ouroboros-miniprotocols-ts";
 import { buildN2NProposeTable } from "./proposeVersionTable";
 
 test("NtN propose table offers v7..16 with per-version version-data shapes", () => {
@@ -24,3 +24,23 @@ test("NtN propose table offers v7..16 with per-version version-data shapes", () 
     const v16 = versions.map.find(({ k }) => k instanceof CborUInt && Number(k.num) === 16)!.v as CborArray;
     expect(Buffer.from(Cbor.encode(v16)).toString("hex")).toBe("8518a4f501f4f4");
 });
+
+test("HandshakeClient.propose sends the custom table (the patched normalizer accepts it)", () => {
+    const table = buildN2NProposeTable({ networkMagic: 164, initiatorOnlyDiffusionMode: true, peerSharing: true, query: false });
+    const sent: Uint8Array[] = [];
+    const fakeMux: any = {
+        isN2N: true,
+        send: (payload: Uint8Array) => sent.push(payload),
+        on: () => {},
+        off: () => {},
+    };
+    const fakeClient: any = { mplexer: fakeMux, on: () => {}, off: () => {} };
+    // propose's Promise never settles here (no reply); the message is sent synchronously.
+    HandshakeClient.prototype.propose.call(fakeClient, table as any, {});
+    expect(sent.length).toBe(1);
+    const msg = Cbor.parse(sent[0]!) as CborArray;
+    const map = msg.array[1] as CborMap;
+    const entry16 = map.map.find(({ k }) => k instanceof CborUInt && Number(k.num) === 16);
+    expect((entry16!.v as CborArray).array.length).toBe(5);
+});
+

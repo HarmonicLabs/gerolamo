@@ -1,14 +1,18 @@
 /**
- * N2N leios-fetch (protocol 19) wire codec for BlockTxsRequest / BlockTxs.
- * Wire contracts: ref-gouroboros/protocol/leiosfetch/messages.go:143-280 and
- * ref-dingo/ouroboros/tests_test.go:2582-2607. See docs/leios-eb-fetch.md.
+ * N2N leios-fetch (protocol 19) wire codec — cardano-blueprint / CIP-0164 messages as
+ * served by the current (2026w51) node: MsgDone [0], MsgLeiosBlockRequest [1, point],
+ * MsgLeiosBlock [2, #6.24(bytes .cbor eb_references)], MsgLeiosBlockTxsRequest
+ * [3, point, { uint16 => bytes .size 8 }], MsgLeiosBlockTxs [4, [ #6.24(bytes .cbor tx) ]].
+ * The older prototype tags (0=BlockRequest, 1=Block raw embedded manifest, 2/3 Txs,
+ * indefinite bitmaps with uint64 values) are rejected by w51 nodes: [0, point] now
+ * decodes as MsgDone with an extra element and the peer resets the connection.
  */
-import { Cbor, CborArray, CborBytes, CborMap, CborUInt, type CborObj } from "@harmoniclabs/cbor";
+import { Cbor, CborArray, CborBytes, CborMap, CborTag, CborUInt, type CborObj } from "@harmoniclabs/cbor";
 
 export const LEIOS_FETCH_PROTOCOL_ID = 19;
 export const LEIOS_FETCH_PROTOCOL_NAME = "leios-fetch";
 
-/** pcommon.Point: definite-length `[]` for origin or `[slot, hash]` with a 32-byte hash. */
+/** Point = [slot, eb_hash]; 32-byte hash. */
 export interface LeiosPoint {
     slot: number;
     hash: Uint8Array;
@@ -24,9 +28,6 @@ export interface MsgBlockTxsRequest {
 
 export interface MsgBlockTxs {
     txs: Uint8Array[];
-    /** Set only for the prototype `[3, point, bitmaps, tx_list]` reply shape. */
-    point?: LeiosPoint;
-    bitmaps?: Map<number, bigint>;
 }
 
 function asUint(o: CborObj, what: string): bigint {
@@ -52,7 +53,6 @@ function requireTag(msg: CborArray, tag: bigint, what: string): void {
 }
 
 function pointCbor(p: LeiosPoint): CborArray {
-    if (p.slot === 0 && p.hash.length === 0) return new CborArray([]);
     if (!Number.isSafeInteger(p.slot) || p.slot < 0) throw new Error("leios-fetch: point slot must be a non-negative integer");
     if (p.hash.length !== 32) throw new Error(`leios-fetch: point hash must be 32 bytes, got ${p.hash.length}`);
     return new CborArray([new CborUInt(BigInt(p.slot)), new CborBytes(p.hash)]);
@@ -60,8 +60,7 @@ function pointCbor(p: LeiosPoint): CborArray {
 
 function decodePoint(o: CborObj): LeiosPoint {
     if (!(o instanceof CborArray) || o.indefinite) throw new Error("leios-fetch: point must be a definite-length array");
-    if (o.array.length === 0) return { slot: 0, hash: new Uint8Array() };
-    if (o.array.length !== 2) throw new Error(`leios-fetch: point must have 0 or 2 elements, got ${o.array.length}`);
+    if (o.array.length !== 2) throw new Error(`leios-fetch: point must have 2 elements, got ${o.array.length}`);
     const slot = Number(asUint(o.array[0], "point slot"));
     if (!Number.isSafeInteger(slot) || slot < 0) throw new Error("leios-fetch: point slot out of safe integer range");
     const hash = o.array[1];
@@ -71,95 +70,104 @@ function decodePoint(o: CborObj): LeiosPoint {
     return { slot, hash: hash.bytes };
 }
 
+function bitmapBytes(value: bigint): Uint8Array {
+    if (value <= 0n || value >= (1n << 64n)) throw new Error(`leios-fetch: bitmap value ${value} is not a non-zero uint64`);
+    const out = new Uint8Array(8);
+    let v = value;
+    for (let i = 7; i >= 0; i--) {
+        out[i] = Number(v & 0xffn);
+        v >>= 8n;
+    }
+    return out;
+}
+
+function bytesToBitmap(b: Uint8Array): bigint {
+    let v = 0n;
+    for (const x of b) v = (v << 8n) | BigInt(x);
+    return v;
+}
+
+/** `{ uint16 => bytes .size 8 }`: definite map, strictly ascending offsets, non-zero chunks. */
 function bitmapsCbor(bitmaps: LeiosBitmaps): CborMap {
+    if (bitmaps.size === 0) throw new Error("leios-fetch: bitmaps must name at least one transaction offset");
     const entries = [...bitmaps.entries()].sort((a, b) => a[0] - b[0]);
-    const mapEntries = entries.map(([offset, value]) => {
+    const mapEntries = entries.map(([offset, value], i) => {
         if (!Number.isInteger(offset) || offset < 0 || offset > 0xffff) {
             throw new Error(`leios-fetch: bitmap offset ${offset} is not a uint16`);
         }
-        if (value < 0n || value >= (1n << 64n)) {
-            throw new Error(`leios-fetch: bitmap value ${value} is not a uint64`);
-        }
-        return { k: new CborUInt(BigInt(offset)), v: new CborUInt(value) };
+        if (i > 0 && offset === entries[i - 1]![0]) throw new Error("leios-fetch: bitmap offsets must be strictly ascending");
+        return { k: new CborUInt(BigInt(offset)), v: new CborBytes(bitmapBytes(value)) };
     });
-    // The IOG prototype relay rejects a definite-length map and resets the connection.
-    return new CborMap(mapEntries, { indefinite: true });
+    return new CborMap(mapEntries);
 }
 
 function decodeBitmaps(o: CborObj): Map<number, bigint> {
     if (!(o instanceof CborMap)) throw new Error("leios-fetch: bitmaps must be a CBOR map");
     const out = new Map<number, bigint>();
+    let prev = -1;
     for (const { k, v } of o.map) {
-        const offset = asUint(k, "bitmap offset");
-        if (offset > 0xffffn) throw new Error(`leios-fetch: bitmap offset ${offset} is not a uint16`);
-        const value = asUint(v, "bitmap value");
-        if (value >= (1n << 64n)) throw new Error(`leios-fetch: bitmap value ${value} is not a uint64`);
-        out.set(Number(offset), value);
+        const offset = Number(asUint(k, "bitmap offset"));
+        if (offset > 0xffff) throw new Error(`leios-fetch: bitmap offset ${offset} is not a uint16`);
+        if (offset <= prev) throw new Error("leios-fetch: bitmap offsets must be strictly ascending");
+        prev = offset;
+        if (!(v instanceof CborBytes) || v.bytes.length !== 8) {
+            throw new Error("leios-fetch: bitmap value must be an 8-byte CBOR byte string");
+        }
+        const value = bytesToBitmap(v.bytes);
+        if (value === 0n) throw new Error("leios-fetch: bitmap value must be non-zero");
+        out.set(offset, value);
     }
     return out;
 }
 
-function txsCbor(txs: readonly Uint8Array[]): CborArray {
-    // Each transaction is CBOR-in-CBOR: its CBOR bytes wrapped in a byte string.
-    return new CborArray(txs.map((tx) => new CborBytes(tx)));
+function tag24(raw: Uint8Array, what: string): CborTag {
+    if (raw.length === 0) throw new Error(`leios-fetch: ${what}: empty CBOR-in-CBOR payload`);
+    return new CborTag(24, new CborBytes(raw));
 }
 
-function decodeTxs(o: CborObj): Uint8Array[] {
-    if (!(o instanceof CborArray)) throw new Error("leios-fetch: tx_list must be a CBOR array");
-    return o.array.map((item, i) => {
-        if (!(item instanceof CborBytes)) {
-            throw new Error(`leios-fetch: tx_list[${i}] must be a CBOR byte string`);
-        }
-        return item.bytes;
-    });
+function unwrapTag24(o: CborObj, what: string): Uint8Array {
+    if (!(o instanceof CborTag) || o.tag !== 24n || !(o.data instanceof CborBytes)) {
+        throw new Error(`leios-fetch: ${what}: expected CBOR-in-CBOR (#6.24 byte string)`);
+    }
+    const bytes = o.data.bytes;
+    if (bytes.length === 0) throw new Error(`leios-fetch: ${what}: empty CBOR-in-CBOR payload`);
+    return bytes;
 }
 
-/** MsgBlockTxsRequest = [2, point, indefinite bitmaps map] */
+/** MsgLeiosBlockTxsRequest = [3, point, txs_bitmap] */
 export function encodeMsgBlockTxsRequest(point: LeiosPoint, bitmaps: LeiosBitmaps): Uint8Array {
-    return Cbor.encode(new CborArray([new CborUInt(2n), pointCbor(point), bitmapsCbor(bitmaps)]));
+    return Cbor.encode(new CborArray([new CborUInt(3n), pointCbor(point), bitmapsCbor(bitmaps)]));
 }
 
 export function decodeMsgBlockTxsRequest(bytes: Uint8Array): MsgBlockTxsRequest {
     const msg = parseMessage(bytes, "msgBlockTxsRequest");
-    requireTag(msg, 2n, "msgBlockTxsRequest");
+    requireTag(msg, 3n, "msgBlockTxsRequest");
     if (msg.array.length !== 3) {
         throw new Error(`leios-fetch: msgBlockTxsRequest: expected 3 elements, got ${msg.array.length}`);
     }
     return { point: decodePoint(msg.array[1]), bitmaps: decodeBitmaps(msg.array[2]) };
 }
 
-/** Dingo reply shape: MsgBlockTxs = [3, tx_list] */
+/** MsgLeiosBlockTxs = [4, [tx, ...]] with each tx as #6.24(bytes .cbor tx). */
 export function encodeMsgBlockTxs(txs: readonly Uint8Array[]): Uint8Array {
-    return Cbor.encode(new CborArray([new CborUInt(3n), txsCbor(txs)]));
+    if (txs.length === 0) throw new Error("leios-fetch: msgBlockTxs: tx list must be non-empty");
+    return Cbor.encode(new CborArray([new CborUInt(4n), new CborArray(txs.map((tx, i) => tag24(tx, `tx[${i}]`)))]));
 }
 
-/** Prototype reply shape: MsgBlockTxs = [3, point, bitmaps, tx_list] */
-export function encodeMsgBlockTxsFull(
-    point: LeiosPoint,
-    bitmaps: LeiosBitmaps,
-    txs: readonly Uint8Array[],
-): Uint8Array {
-    return Cbor.encode(new CborArray([new CborUInt(3n), pointCbor(point), bitmapsCbor(bitmaps), txsCbor(txs)]));
-}
-
-/** Accepts both reply shapes: `[3, tx_list]` (dingo) and `[3, point, bitmaps, tx_list]` (prototype). */
 export function decodeMsgBlockTxs(bytes: Uint8Array): MsgBlockTxs {
     const msg = parseMessage(bytes, "msgBlockTxs");
-    requireTag(msg, 3n, "msgBlockTxs");
-    if (msg.array.length === 2) return { txs: decodeTxs(msg.array[1]) };
-    if (msg.array.length === 4) {
-        return {
-            point: decodePoint(msg.array[1]),
-            bitmaps: decodeBitmaps(msg.array[2]),
-            txs: decodeTxs(msg.array[3]),
-        };
+    requireTag(msg, 4n, "msgBlockTxs");
+    if (msg.array.length !== 2) {
+        throw new Error(`leios-fetch: msgBlockTxs: expected 2 elements, got ${msg.array.length}`);
     }
-    throw new Error(`leios-fetch: msgBlockTxs: expected 2 or 4 elements, got ${msg.array.length}`);
+    const list = msg.array[1];
+    if (!(list instanceof CborArray)) throw new Error("leios-fetch: msgBlockTxs: tx list must be a CBOR array");
+    return { txs: list.array.map((item, i) => unwrapTag24(item, `tx[${i}]`)) };
 }
 
-/** MsgBlockRequest = [0, point] — ask a leios-fetch peer for the EB manifest at `point`. */
+/** MsgLeiosBlockRequest = [1, point] — ask a leios-fetch peer for the EB manifest at `point`. */
 export function encodeMsgBlockRequest(point: LeiosPoint): Uint8Array {
-    return Cbor.encode(new CborArray([new CborUInt(0n), pointCbor(point)]));
+    return Cbor.encode(new CborArray([new CborUInt(1n), pointCbor(point)]));
 }
 
 export interface MsgBlockRequestMsg {
@@ -168,26 +176,19 @@ export interface MsgBlockRequestMsg {
 
 export function decodeMsgBlockRequest(bytes: Uint8Array): MsgBlockRequestMsg {
     const msg = parseMessage(bytes, "msgBlockRequest");
-    requireTag(msg, 0n, "msgBlockRequest");
+    requireTag(msg, 1n, "msgBlockRequest");
     if (msg.array.length !== 2) {
         throw new Error(`leios-fetch: msgBlockRequest: expected 2 elements, got ${msg.array.length}`);
     }
     return { point: decodePoint(msg.array[1]) };
 }
 
-/**
- * MsgBlock = [1, <manifest raw CBOR>] — the manifest is embedded raw CBOR, not a
- * byte string (gouroboros `NewMsgBlock(cbor.RawMessage)`).
- */
+/** MsgLeiosBlock = [2, #6.24(bytes .cbor eb_references)] — manifest CBOR-in-CBOR. */
 export function encodeMsgBlock(manifestRaw: Uint8Array): Uint8Array {
     if (manifestRaw.length === 0) throw new Error("leios-fetch: msgBlock: manifest is empty");
     const parsed = Cbor.parseWithOffset(manifestRaw);
     if (parsed.offset !== manifestRaw.length) throw new Error("leios-fetch: msgBlock: manifest has trailing CBOR bytes");
-    const out = new Uint8Array(2 + manifestRaw.length);
-    out[0] = 0x82; // definite 2-element array
-    out[1] = 0x01; // message tag MsgBlock
-    out.set(manifestRaw, 2);
-    return out;
+    return Cbor.encode(new CborArray([new CborUInt(2n), tag24(manifestRaw, "msgBlock manifest")]));
 }
 
 export interface MsgBlockMsg {
@@ -195,16 +196,12 @@ export interface MsgBlockMsg {
 }
 
 export function decodeMsgBlock(bytes: Uint8Array): MsgBlockMsg {
-    if (bytes.length < 3) throw new Error("leios-fetch: msgBlock: too short");
-    const indefinite = bytes[0] === 0x9f;
-    if (bytes[0] !== 0x82 && !indefinite) {
-        throw new Error(`leios-fetch: msgBlock: expected 2-element array, got head 0x${bytes[0].toString(16)}`);
+    const msg = parseMessage(bytes, "msgBlock");
+    requireTag(msg, 2n, "msgBlock");
+    if (msg.array.length !== 2) {
+        throw new Error(`leios-fetch: msgBlock: expected 2 elements, got ${msg.array.length}`);
     }
-    if (bytes[1] !== 0x01) throw new Error("leios-fetch: msgBlock: expected message tag 1");
-    const end = indefinite ? bytes.length - 1 : bytes.length;
-    if (indefinite && bytes[end] !== 0xff) throw new Error("leios-fetch: msgBlock: missing indefinite-array break");
-    const manifestRaw = bytes.subarray(2, end);
-    if (manifestRaw.length === 0) throw new Error("leios-fetch: msgBlock: manifest is empty");
+    const manifestRaw = unwrapTag24(msg.array[1], "msgBlock manifest");
     const parsed = Cbor.parseWithOffset(manifestRaw);
     if (parsed.offset !== manifestRaw.length) throw new Error("leios-fetch: msgBlock: manifest has trailing CBOR bytes");
     return { manifestRaw };

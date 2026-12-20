@@ -369,16 +369,16 @@ function getPeerAccessor(): PeerAccessor {
         },
         hotPeers(): PeerClient[] {
             const out: PeerClient[] = [];
-            const add = (c: unknown) => {
-                if (c && !out.includes(c as PeerClient)) out.push(c as PeerClient);
+            const add = (c: PeerClient | null | undefined) => {
+                if (c && !c.isTerminated && !out.includes(c)) out.push(c);
             };
             if (governor) {
                 for (const key of governor.snapshot().hotKeys) {
-                    add(governor.getClientByIdOrKey(key) ?? clientsByKey.get(key) ?? clientsById.get(key));
+                    add((governor.getClientByIdOrKey(key) as PeerClient | null) ?? clientsByKey.get(key) ?? clientsById.get(key));
                 }
-                return out;
             }
-            for (const c of clientsByKey.values()) if (c.isSyncing) out.push(c);
+            // Fallback: any other live client (a peer that does not serve protocol 19 may reset its connection).
+            for (const c of clientsByKey.values()) add(c);
             return out;
         },
     };

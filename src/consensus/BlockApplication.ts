@@ -13,7 +13,7 @@ import {
     isByronBlock,
 } from "../utils/eraAccessors";
 
-import { fromHex, toHex } from "@harmoniclabs/uint8array-utils";
+import { toHex } from "@harmoniclabs/uint8array-utils";
 
 export interface LeiosEbRef {
     hash: Uint8Array;
@@ -37,7 +37,8 @@ async function parentEbAnnouncement(block: any, override?: LeiosEbRef | null): P
     if (!ann) return null;
     const slotCol = Number(row[2]);
     const pointSlot = Number.isFinite(slotCol) && slotCol > 0 ? slotCol : Number(getHeaderSlot(parent.header as any));
-    return { hash: ann.hash, size: Number(ann.size), point: { slot: pointSlot, hash: fromHex(prev) } };
+    // leios-fetch point = (announcing RB slot, EB hash); the EB hash is the announcement hash, not the RB's own hash.
+    return { hash: ann.hash, size: Number(ann.size), point: { slot: pointSlot, hash: ann.hash } };
 }
 
 /**

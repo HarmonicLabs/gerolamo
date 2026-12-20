@@ -55,10 +55,15 @@ describe("Leios certified closure at a certifying ranking block", () => {
             headerData: new Uint8Array([0]), blockData,
         });
 
+        let seenRef: any = null;
         await applyBlock(certBlock(fromHex(parentHash)), 259_272n, fromHex("cd".repeat(32)), undefined, 2, {
             era: 8, epoch: 10,
-            leios: { fetchTxs: () => [tx] },
+            leios: { fetchTxs: (ref) => { seenRef = ref; return [tx]; } },
         });
+        // The leios-fetch point is (announcing RB slot, EB announcement hash), not the parent block hash.
+        expect(seenRef?.point?.slot).toBe(259_245);
+        expect(seenRef?.point?.hash).toEqual(eb.hash);
+        expect(seenRef?.point?.hash).not.toEqual(fromHex(parentHash));
 
         const txId = body.hash.toString();
         const rows = (await sql`SELECT utxo_ref, tx_hash FROM utxo WHERE utxo_ref = ${`${txId}:0`}`.values()) as unknown[][];

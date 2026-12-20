@@ -2839,6 +2839,10 @@ export class ConsensusOrchestrator {
         // rules moved out), 76.7 → 65.9 blocks/s. Worth it only once workers resolve
         // inputs themselves through a read-only connection; kept for that step.
         if (!settings().rulesAhead) return; // opt-out: on by default since the 2026-09-06 A/B (37 → 89 blocks/s on preview Conway blocks)
+        // A certifying RB's EB closure txs (fetched at apply time) are not in its body, so its
+        // overlay lacks their outputs/spends until the block applies: blocks after it must be
+        // evaluated inline against the DB (which has the closure outputs once it applied).
+        if ((current.block as any)?.leiosCertificate != null) { this.profile.add("rules.skip.leios", 1); return; }
         const last = Math.min(i + ConsensusOrchestrator.RULES_AHEAD_DEPTH, blocks.length - 1);
         for (let j = i + 1; j <= last; j++) {
             const msg = blocks[j]!;
@@ -2873,6 +2877,7 @@ export class ConsensusOrchestrator {
                 for (let k = i + 1; k < j; k++) {
                     const pk = this.parsedAheadMap.get(blocks[k]!);
                     if (!pk) { complete = false; break; }
+                    if ((pk.block as any)?.leiosCertificate != null) { complete = false; break; }
                     overlays.push(this.overlayOf(blocks[k]!, pk));
                 }
                 if (!complete) { this.profile.add("rules.skip.incomplete", 1); break; }

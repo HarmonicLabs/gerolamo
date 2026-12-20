@@ -10,19 +10,14 @@ test("NtN propose table offers v7..16 with per-version version-data shapes", () 
     const msg = new HandshakeProposeVersion({ versionTable: table as any }, true);
     const parsed = Cbor.parse(msg.toCbor()) as CborArray;
     const versions = parsed.array[1] as CborMap;
-    const lenOf = (v: number) => {
-        const entry = versions.map.find(({ k }) => k instanceof CborUInt && Number(k.num) === v);
-        return (entry?.v as CborArray).array.length;
-    };
-    expect(lenOf(7)).toBe(2);
-    expect(lenOf(10)).toBe(2);
-    expect(lenOf(14)).toBe(4);
-    expect(lenOf(15)).toBe(4);
-    expect(lenOf(16)).toBe(5);
-
-    // The v16 data ends with perasSupport = false: [164, true, 1, false, false].
-    const v16 = versions.map.find(({ k }) => k instanceof CborUInt && Number(k.num) === 16)!.v as CborArray;
-    expect(Buffer.from(Cbor.encode(v16)).toString("hex")).toBe("8518a4f501f4f4");
+    const find = (v: number) => versions.map.find(({ k }) => k instanceof CborUInt && Number(k.num) === v)!.v as CborArray;
+    expect(find(7).array.length).toBe(2);
+    expect(find(10).array.length).toBe(2);
+    expect(find(14).array.length).toBe(4);
+    expect(find(15).array.length).toBe(4);
+    // NtN v16 (w51): [magic, diffusion, peerSharing, query]; the Peras flag belongs to v17.
+    expect(find(16).array.length).toBe(4);
+    expect(Buffer.from(Cbor.encode(find(16))).toString("hex")).toBe("8418a4f501f4");
 });
 
 test("HandshakeClient.propose sends the custom table (the patched normalizer accepts it)", () => {
@@ -41,6 +36,5 @@ test("HandshakeClient.propose sends the custom table (the patched normalizer acc
     const msg = Cbor.parse(sent[0]!) as CborArray;
     const map = msg.array[1] as CborMap;
     const entry16 = map.map.find(({ k }) => k instanceof CborUInt && Number(k.num) === 16);
-    expect((entry16!.v as CborArray).array.length).toBe(5);
+    expect((entry16!.v as CborArray).array.length).toBe(4);
 });
-

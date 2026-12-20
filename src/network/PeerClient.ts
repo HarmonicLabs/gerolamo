@@ -30,6 +30,7 @@ import type { PeerAddress } from "@harmoniclabs/ouroboros-miniprotocols-ts";
 import { initiatorOnly, peerSharingAdvertised } from "./nodeRole";
 import { initiatorSideMux } from "./n2n/N2NDirection";
 import { LeiosFetchClient } from "./n2n/leiosFetchClient";
+import { buildN2NProposeTable } from "./n2n/proposeVersionTable";
 import { duplexActivity, duplexPullingSince, duplexRespondersEnabled, startDuplexResponders, type DuplexResponders } from "./n2n/DuplexResponders";
 import { ChainSyncPipeline } from "./ChainSyncPipeline";
 
@@ -418,14 +419,14 @@ export class PeerClient implements IPeerClient {
             };
             this.mplexer.on("error", onMuxError);
             handshake
-                .propose({
+                .propose(buildN2NProposeTable({
                     networkMagic: this.config.networkMagic,
                     // Spec: only a node reachable at its connecting address may
                     // advertise PeerSharing / act as responder (see nodeRole.ts).
                     initiatorOnlyDiffusionMode: !duplex,
                     peerSharing: peerSharingAdvertised(this.config),
                     query: false,
-                })
+                }) as any)
                 .then((result) => {
                     this.mplexer.off("error", onMuxError);
                     resolve(result);

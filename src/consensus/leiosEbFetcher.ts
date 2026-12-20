@@ -14,7 +14,7 @@ import { DijkstraEndorserBlock, DijkstraTx } from "@harmoniclabs/cardano-ledger-
 import { Cbor, CborArray, CborBytes, CborMap } from "@harmoniclabs/cbor";
 import { toHex } from "@harmoniclabs/uint8array-utils";
 import type { PeerClient } from "../network/PeerClient";
-import type { LeiosEbRef, LeiosEbTxFetcher } from "./BlockApplication";
+import type { LeiosEbClosure, LeiosEbRef, LeiosEbTxFetcher } from "./BlockApplication";
 import { logger } from "../utils/logger";
 
 export const LEIOS_TX_FETCH_WINDOW = 64;
@@ -62,8 +62,8 @@ export interface LeiosEbFetcherDeps {
     peers(): readonly PeerClient[];
     /** Test seam: decode raw tx bytes into Dijkstra txs; defaults to DijkstraTx.fromCbor. */
     decode?(txsRaw: readonly Uint8Array[]): readonly DijkstraTx[];
-    /** Test seam: rebuild the EB from decoded txs; defaults to DijkstraEndorserBlock.fromTransactions. */
-    assemble?(txs: readonly DijkstraTx[]): { hash: Uint8Array; size: number };
+    /** Test seam: rebuild the EB from decoded txs and the fetched manifest; defaults to DijkstraEndorserBlock.fromCbor(manifest, txs). */
+    assemble?(txs: readonly DijkstraTx[], manifestRaw: Uint8Array): { hash: Uint8Array; size: number };
     maxCacheBytes?: number;
     maxCacheEntries?: number;
 }
@@ -81,8 +81,10 @@ function defaultDecode(txsRaw: readonly Uint8Array[]): readonly DijkstraTx[] {
     return txsRaw.map(decodeBlockTx);
 }
 
-function defaultAssemble(txs: readonly DijkstraTx[]): { hash: Uint8Array; size: number } {
-    const eb = DijkstraEndorserBlock.fromTransactions(txs as any);
+function defaultAssemble(txs: readonly DijkstraTx[], manifestRaw: Uint8Array): { hash: Uint8Array; size: number } {
+    // The manifest keeps the EB's transaction order (not hash-sorted): fromTransactions sorts
+    // its references and would hash differently from the producer's announcement.
+    const eb = DijkstraEndorserBlock.fromCbor(manifestRaw, txs as any);
     return { hash: eb.hash, size: eb.size };
 }
 
@@ -91,12 +93,12 @@ export function createLeiosEbFetcher(deps: LeiosEbFetcherDeps): LeiosEbTxFetcher
     const assemble = deps.assemble ?? defaultAssemble;
     const maxBytes = deps.maxCacheBytes ?? 64 * 1024 * 1024;
     const maxEntries = deps.maxCacheEntries ?? 32;
-    const cache = new Map<string, { txs: readonly DijkstraTx[]; bytes: number }>();
+    const cache = new Map<string, { closure: LeiosEbClosure; bytes: number }>();
     let cachedBytes = 0;
 
-    function remember(key: string, txs: readonly DijkstraTx[], bytes: number): void {
+    function remember(key: string, closure: LeiosEbClosure, bytes: number): void {
         if (bytes > maxBytes) return;
-        cache.set(key, { txs, bytes });
+        cache.set(key, { closure, bytes });
         cachedBytes += bytes;
         while (cache.size > maxEntries || cachedBytes > maxBytes) {
             const oldest = cache.keys().next().value as string | undefined;
@@ -106,14 +108,14 @@ export function createLeiosEbFetcher(deps: LeiosEbFetcherDeps): LeiosEbTxFetcher
         }
     }
 
-    return async (ref: LeiosEbRef, slot: number) => {
+    return async (ref: LeiosEbRef, slot: number): Promise<LeiosEbClosure | null> => {
         const key = toHex(ref.hash);
         const hit = cache.get(key);
         if (hit) {
             // refresh LRU position
             cache.delete(key);
             cache.set(key, hit);
-            return hit.txs;
+            return hit.closure;
         }
         if (!ref.point) {
             logger.error(`leios: EB ${key} has no announcing point (slot ${slot})`);
@@ -132,14 +134,15 @@ export function createLeiosEbFetcher(deps: LeiosEbFetcherDeps): LeiosEbTxFetcher
                     throw new Error(`leios-fetch returned ${txsRaw.length} txs, manifest lists ${count}`);
                 }
                 const txs = decode(txsRaw);
-                const eb = assemble(txs);
+                const eb = assemble(txs, manifestRaw);
                 if (toHex(eb.hash) !== key || eb.size !== ref.size) {
                     throw new Error(
                         `EB mismatch: want ${key.slice(0, 16)}…/${ref.size}, got ${toHex(eb.hash).slice(0, 16)}…/${eb.size}`,
                     );
                 }
-                remember(key, txs, txsRaw.reduce((n, t) => n + t.length, 0));
-                return txs;
+                const closure: LeiosEbClosure = { hash: eb.hash, size: eb.size, transactions: txs };
+                remember(key, closure, txsRaw.reduce((n, t) => n + t.length, 0));
+                return closure;
             } catch (e) {
                 lastErr = e;
             }

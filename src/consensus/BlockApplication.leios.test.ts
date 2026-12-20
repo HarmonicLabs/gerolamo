@@ -58,7 +58,7 @@ describe("Leios certified closure at a certifying ranking block", () => {
         let seenRef: any = null;
         await applyBlock(certBlock(fromHex(parentHash)), 259_272n, fromHex("cd".repeat(32)), undefined, 2, {
             era: 8, epoch: 10,
-            leios: { fetchTxs: (ref) => { seenRef = ref; return [tx]; } },
+            leios: { fetchTxs: (ref) => { seenRef = ref; return eb; } },
         });
         // The leios-fetch point is (announcing RB slot, EB announcement hash), not the parent block hash.
         expect(seenRef?.point?.slot).toBe(259_245);

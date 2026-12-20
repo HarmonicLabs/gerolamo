@@ -1,4 +1,4 @@
-import { DijkstraEndorserBlock, DijkstraTx, MultiEraBlock } from "@harmoniclabs/cardano-ledger-ts";
+import { DijkstraTx, MultiEraBlock } from "@harmoniclabs/cardano-ledger-ts";
 import { applyByronTxPayload, applyDirectDeposits, applyInvalidTransaction, applyTransaction, deleteBlockSpends, getBlockByHash, newBlockSpends, type KnownUtxoRow, type SqlClient, flushPendingUtxoWrites } from "../db";
 import { logger } from "../utils/logger";
 import { isDijkstraEnabled } from "./hfc/experimental";
@@ -21,7 +21,12 @@ export interface LeiosEbRef {
     /** Point of the ranking block whose header announced this EB (protocol-19 fetch key). */
     point?: { slot: number; hash: Uint8Array };
 }
-export type LeiosEbTxFetcher = (ref: LeiosEbRef, slot: number) => Promise<readonly DijkstraTx[] | null> | readonly DijkstraTx[] | null;
+export interface LeiosEbClosure {
+    hash: Uint8Array;
+    size: number;
+    transactions: readonly DijkstraTx[];
+}
+export type LeiosEbTxFetcher = (ref: LeiosEbRef, slot: number) => Promise<LeiosEbClosure | null> | LeiosEbClosure | null;
 // shortcut: no leios-fetch (N2N mini-protocol 19) client yet; callers pass opts.leios.fetchTxs, upgrade when N2N speaks protocol 19.
 export const noLeiosEbFetcher: LeiosEbTxFetcher = () => null;
 
@@ -96,12 +101,11 @@ export async function applyBlock(
     if ((block as any).leiosCertificate != null) {
         const ref = await parentEbAnnouncement(block, opts.leios?.parentAnnouncement);
         if (!ref) throw new Error(`leios: certified block at slot ${slot} has no parent eb_references_announcement`);
-        const txs = await (opts.leios?.fetchTxs ?? noLeiosEbFetcher)(ref, slotNum);
-        if (!txs || txs.length === 0) {
+        const eb = await (opts.leios?.fetchTxs ?? noLeiosEbFetcher)(ref, slotNum);
+        if (!eb || eb.transactions.length === 0) {
             logger.error(`leios: endorser block ${toHex(ref.hash)} (${ref.size} bytes) announced by the parent of slot ${slot} is missing`);
             throw new Error(`leios: endorser block ${toHex(ref.hash)} (${ref.size} bytes) unavailable for certified block at slot ${slot}`);
         }
-        const eb = DijkstraEndorserBlock.fromTransactions(txs as any);
         if (toHex(eb.hash) !== toHex(ref.hash) || eb.size !== ref.size) {
             throw new Error(`leios: endorser block does not match parent announcement: want ${toHex(ref.hash)}/${ref.size}, got ${toHex(eb.hash)}/${eb.size}`);
         }

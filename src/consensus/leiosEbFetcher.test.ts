@@ -80,14 +80,14 @@ describe("createLeiosEbFetcher", () => {
         });
         const ref = { hash: hashA, size: 6, point };
         const got = await fetch(ref, 205372900);
-        expect(got as unknown).toBe(txs);
+        expect(got?.transactions as unknown).toBe(txs);
         expect(manifestCalls).toBe(1);
         expect(txCalls).toBe(1);
         expect(seenBitmaps!.size).toBe(1);
         expect(seenBitmaps!.get(0)).toBe(((1n << 3n) - 1n) << 61n);
         // second call served from cache
         const again = await fetch(ref, 205372900);
-        expect(again as unknown).toBe(txs);
+        expect(again?.transactions as unknown).toBe(txs);
         expect(manifestCalls).toBe(1);
         expect(txCalls).toBe(1);
     });
@@ -119,7 +119,7 @@ describe("createLeiosEbFetcher", () => {
         });
         // first peer returns wrong size (6 vs ref 1)
         const got = await fetch({ hash: hashA, size: 1, point }, 10);
-        expect(got as unknown).toBe(txs);
+        expect(got?.transactions as unknown).toBe(txs);
         expect(second).toBe(1);
     });
 

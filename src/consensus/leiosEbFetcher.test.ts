@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Cbor, CborArray, CborBytes, CborMap, CborUInt } from "@harmoniclabs/cbor";
 import { fromHex } from "@harmoniclabs/uint8array-utils";
+import { Address, Credential, CredentialType, DijkstraTx, DijkstraTxBody, DijkstraTxOut, DijkstraTxWitnessSet, DijkstraUTxO, PubKeyHash, Value } from "@harmoniclabs/cardano-ledger-ts";
 import type { PeerClient } from "../network/PeerClient";
 import { allTxsBitmaps, countLeiosManifestTxs, createLeiosEbFetcher } from "./leiosEbFetcher";
 
@@ -139,5 +140,36 @@ describe("createLeiosEbFetcher", () => {
     test("fetcher accepts hex hash from announcement", () => {
         const hex = "dcff6e49cef74007b0fd70ac951d7e03af589c73fbb740317cbfed039762d8f3";
         expect(fromHex(hex).length).toBe(32);
+    });
+
+    test("default decode parses block-format txs (is_valid = false accepted) and keeps their bytes", async () => {
+        const addr = Address.testnet(new Credential({ type: CredentialType.KeyHash, hash: new PubKeyHash(new Uint8Array(28).fill(0x22)) }));
+        const body = new DijkstraTxBody({
+            inputs: [new DijkstraUTxO({ utxoRef: { id: "11".repeat(32), index: 0 }, resolved: new DijkstraTxOut({ address: addr, value: Value.lovelaces(2_000_000n) }) })],
+            outputs: [new DijkstraTxOut({ address: addr, value: Value.lovelaces(1_000_000n) })],
+            fee: 100n,
+        });
+        const tx = new DijkstraTx({ body, witnesses: new DijkstraTxWitnessSet({ vkeyWitnesses: [] }), isScriptValid: false });
+        const blockBytes = Cbor.encode(tx.toBlockTransactionCborObj());
+        expect(() => DijkstraTx.fromCbor(blockBytes)).toThrow(/is_valid = true/);
+
+        let seen: any = null;
+        const peer = {
+            leiosFetchClient: {
+                fetchManifest: async () => manifestBytes(1, true),
+                fetchTxs: async () => [blockBytes],
+            },
+        } as unknown as PeerClient;
+        const fetch = createLeiosEbFetcher({
+            peers: () => [peer],
+            assemble: (txs) => {
+                seen = txs;
+                return { hash: hashA, size: 1 };
+            },
+        });
+        const got = await fetch({ hash: hashA, size: 1, point }, 10);
+        expect(got).not.toBeNull();
+        expect(seen[0].isScriptValid).toBe(false);
+        expect(Buffer.from(seen[0].blockTransactionBytes).toString("hex")).toBe(Buffer.from(blockBytes).toString("hex"));
     });
 });

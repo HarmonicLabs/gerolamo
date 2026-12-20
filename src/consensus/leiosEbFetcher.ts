@@ -68,8 +68,17 @@ export interface LeiosEbFetcherDeps {
     maxCacheEntries?: number;
 }
 
+function decodeBlockTx(raw: Uint8Array): DijkstraTx {
+    // Leios txs are block-format (`[body, witnesses, aux, is_valid]`); DijkstraTx.fromCbor is the
+    // mempool form and rejects is_valid=false, which endorser blocks can carry.
+    const parsed = Cbor.parseWithOffset(raw);
+    if (parsed.offset !== raw.length) throw new Error("leios: block-format tx has trailing CBOR bytes");
+    if (!(parsed.parsed instanceof CborArray)) throw new Error("leios: block-format tx must be a CBOR array");
+    return DijkstraTx.fromBlockTransactionCborObj(parsed.parsed, raw);
+}
+
 function defaultDecode(txsRaw: readonly Uint8Array[]): readonly DijkstraTx[] {
-    return txsRaw.map((b) => DijkstraTx.fromCbor(b));
+    return txsRaw.map(decodeBlockTx);
 }
 
 function defaultAssemble(txs: readonly DijkstraTx[]): { hash: Uint8Array; size: number } {

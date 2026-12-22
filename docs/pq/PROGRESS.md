@@ -10,7 +10,7 @@ Plan: `docs/pq/PLAN.md`
 | 2 `src/pq/object.ts` CIP-0206 codec | done | alg table + codec; 8 encoding + 8 rejection vectors; see Phase 2 notes |
 | 3 genesis `pqCrypto` gate | done | `src/pq/config.ts` + genesis load check at src/utils/paths.ts; see Phase 3 notes |
 | 4 pool keys / opcert / KES | partial | pure helpers in `src/pq/opcert.ts` (cold key obj, opcert sign/check, KES object sign/verify + scheme selection); keystore/operator/forge wiring left |
-| 5 header parse / validate / forge | todo | |
+| 5 header parse / validate / forge | partial | `src/pq/header.ts` PQ Dijkstra header codec (decode/encode, strict object checks); parser/validator/forge wiring left |
 | 6 witnesses / credentials | todo | |
 | 7 PQ devnet genesis + multi-pool run | todo | target the public Quantum Dingo testnet (quantum-dingo.uplc.dev) - genesis/topology published, Bean cross-client; see PLAN Phase 7 + docs/pq/DINGO_PQ_COST_NOTES.md |
 | 8 measurement + conformance report | todo | |
@@ -51,5 +51,12 @@ Implemented `src/pq/opcert.ts`:
 - **Tests:** `bun test src/pq/opcert.test.ts --timeout 30000` -> 7 pass / 94 expect calls (16.7 s, FN-DSA wasm); `tsc --noEmit` clean. Covers object shapes, opcert round-trip at evolutions 0/32/61, period expiry, counter below/skips-ahead, tamper/wrong-key, sum6 + hashed compact KES at periods 0/5/33/63, period 64 throws, cross-scheme rejection.
 - Remaining Phase 4 glue: `src/pool/keystore.ts` / `operator.ts` / `forge.ts` still decode cardano-cli classical envelopes; PQ TextEnvelope types, PQ key files and forge header fields come with Phase 5 header work.
 
+## Phase 5 notes (codec done; wiring pending)
+Implemented `src/pq/header.ts`:
+- `decodePqHeader(raw, cfg?)` / `decodePqHeaderBody(cborBody)` — strict 12-field PQ Dijkstra body: issuer = signature public-key object, vrf_vkey = LaV public-key object (0xF202), vrf_result = [128-byte output, LaV proof object], opcert = [32-byte hot vkey, counter, kes_period, signature object], KES signature = 0xF101/0xF102 signature object matching the gate's `kesAlgId`; prev_hash null / 32 B, eb_announcement null / [hash32, u32], leios bool. Classical 10-field and malformed values throw.
+- `encodePqHeaderBody(b)` / `encodePqHeader(h, cfg?)` — same field validation; decode -> encode round-trips byte-identical.
+- **Tests:** `bun test ./src/pq --timeout 30000` -> 38 pass / 509 expect calls / 9 files; `tsc --noEmit` clean. Round-trip, hashed compact KES gate, null prev hash + EB announcement, classical 10-field rejection, malformed field negatives, wrong KES scheme fails closed.
+- Wiring still to do: `blockHeaderParser.ts` gate detection + `PqHeader` path (ledger-ts `DijkstraHeader.fromCbor` rejects PQ lengths: issuer 901 / vrfKey 6148 / kes 2784); `BlockHeaderValidator` PQ dispatch (LaV verify via genesis seed, FN-DSA opcert, KES object verify, Ed25519/ECVRF rejected when gate on); `forge.ts` PQ header body + proof; keystore/operator PQ pool-file/envelope glue.
+
 ## Next action
-Phase 5 (headers): PQ header field parse/validate/forge is the next big step; Phase 4's PQ pool-file/envelope glue (keystore/operator/forge) lands alongside the header fields.
+Phase 5 wiring: `PqHeader` in `blockHeaderParser.ts` + `BlockHeaderValidator` PQ dispatch (LaV / opcert / KES), with the Phase 4 pool-file/forge glue (`keystore.ts` / `operator.ts` / `forge.ts`).

@@ -10,7 +10,7 @@ Plan: `docs/pq/PLAN.md`
 | 2 `src/pq/object.ts` CIP-0206 codec | done | alg table + codec; 8 encoding + 8 rejection vectors; see Phase 2 notes |
 | 3 genesis `pqCrypto` gate | done | `src/pq/config.ts` + genesis load check at src/utils/paths.ts; see Phase 3 notes |
 | 4 pool keys / opcert / KES | partial | pure helpers in `src/pq/opcert.ts` (cold key obj, opcert sign/check, KES object sign/verify + scheme selection); keystore/operator/forge wiring left |
-| 5 header parse / validate / forge | partial | `src/pq/header.ts` PQ Dijkstra header codec (decode/encode, strict object checks); parser/validator/forge wiring left |
+| 5 header parse / validate / forge | partial | codec `src/pq/header.ts` + crypto `src/pq/headerVerify.ts` + parser/validator wiring (`pqGate`, `PqParsedHeader`, PQ branch in `validateHeader`); forge/keystore glue left |
 | 6 witnesses / credentials | todo | |
 | 7 PQ devnet genesis + multi-pool run | todo | target the public Quantum Dingo testnet (quantum-dingo.uplc.dev) - genesis/topology published, Bean cross-client; see PLAN Phase 7 + docs/pq/DINGO_PQ_COST_NOTES.md |
 | 8 measurement + conformance report | todo | |
@@ -57,7 +57,13 @@ Implemented `src/pq/header.ts`:
 - `encodePqHeaderBody(b)` / `encodePqHeader(h, cfg?)` — same field validation; decode -> encode round-trips byte-identical.
 - `src/pq/headerVerify.ts`: `pqVerifyVrf` (LaV certificate under the genesis `vrfSeed` over the VRF input), `pqVerifyOpcertSig` (FN-DSA-512 over `opcertSigningBytes`), `pqVerifyKes` (KES object at `slot / slotsPerKESPeriod - opcert.kesPeriod`, opcert period window enforced), `verifyPqHeaderCrypto` (the three checks), `pqLeaderValue` (`blake2b_256("L" || 128-byte output)`).
 - **Tests:** `bun test ./src/pq --timeout 30000` -> 43 pass / 525 expect calls / 10 files; `tsc --noEmit` clean. Codec round-trip, hashed compact KES gate, null prev hash + EB announcement, classical 10-field rejection, malformed field negatives, wrong KES scheme fails closed; generated PQ header verifies all three crypto checks, wrong VRF input/output, other cold key/tampered opcert sig, KES before period / expired / evolution 1, leader value.
-- Wiring still to do: `blockHeaderParser.ts` gate detection + `PqHeader` path (ledger-ts `DijkstraHeader.fromCbor` rejects PQ lengths: issuer 901 / vrfKey 6148 / kes 2784); `BlockHeaderValidator` PQ dispatch; `forge.ts` PQ header body + proof; keystore/operator PQ pool-file/envelope glue.
+- Wiring done (parser + validator):
+  - `src/pq/config.ts`: process-wide gate state `setPqGate(cfg)` / `pqGate()` (classical until a network's genesis sets it); `getShelleyGenesisConfig` (`src/utils/paths.ts`) sets it after validating `pqCrypto`.
+  - `src/consensus/blockHeaderParser.ts`: `PqParsedHeader` (`__pq: true`, `body` = `PqHeaderBody` with the ledger-ts field names, `kesSignature`, exact wire `bodyBytes` from the lazy array); Dijkstra era 8 decodes with `decodePqHeader` when the gate is enabled, ledger-ts otherwise.
+  - `src/consensus/BlockHeaderValidator.ts`: gate on -> era 8 + `isPqParsedHeader`, `verifyPqHeaderCrypto` over `praosVrfInput(slot, nonce)` with `genesis.slotsPerKESPeriod` / `maxKESEvolutions`; `options.skipVrf` honoured (opcert + KES only). `headerVerify` is imported **lazily**: its Go wasm top-level await hung every validation worker when statically imported. `getCachedShelleyGenesis` is now keyed by genesis path (a single slot leaked the first genesis across configs).
+  - `src/consensus/workers/validationJob.ts`: loads the genesis (cached) before `headerParser` so a fresh worker has the gate set.
+- **Tests:** `src/consensus/blockHeaderParser.pq.test.ts` (3 tests: PQ header parse via ChainSync roll-forward, validateHeader true/false/skipVrf through a temp `pqCrypto` genesis, non-PQ body rejected); `bun test ./src/consensus --timeout 30000` -> 936 pass / 0 fail (103 files, 22.6 s); `bun test ./src/pq --timeout 30000` -> 43 pass / 0 fail; `tsc --noEmit` clean.
+- Wiring still to do: `forge.ts` PQ header body + proof (Phase 4 keystore/operator PQ pool-file/envelope glue comes with it).
 
 ## Next action
-Phase 5 wiring: `PqHeader` in `blockHeaderParser.ts` + `BlockHeaderValidator` PQ dispatch (LaV / opcert / KES), with the Phase 4 pool-file/forge glue (`keystore.ts` / `operator.ts` / `forge.ts`).
+Phase 4 keystore/operator/forge glue + `forge.ts` PQ header body (LaV proof, FN-DSA opcert, KES object) — the last piece of Phase 4/5 before Phase 6 witnesses and the Phase 7 devnet/testnet run.

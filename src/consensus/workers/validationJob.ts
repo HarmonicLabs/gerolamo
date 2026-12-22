@@ -11,6 +11,7 @@ import { verifyBlockBodyHash } from "../bodyHash";
 import { verifyByronBlockSignature, type ByronBlockSignatureCheck } from "../byron/ByronCrypto";
 import { validateHeader } from "../BlockHeaderValidator";
 import { getEpochNetwork, setCustomEpochGeometry, setEpochNetwork, type EpochGeometry } from "../../utils/epochFromSlotCalculations";
+import { getShelleyGenesisConfig } from "../../utils/paths";
 import { logger } from "../../utils/logger";
 
 /**
@@ -149,6 +150,11 @@ export async function runHeaderValidationJob(job: HeaderValidationJob): Promise<
     if (job.config.epochGeometry) setCustomEpochGeometry(job.config.epochGeometry); // a custom network's geometry (bigints survive structured clone)
     if (job.config.network) pinJobNetwork(job.config.network);
     applyExperimentalFromConfig(job.config as unknown as Record<string, unknown>); // Dijkstra headers parse only with ExperimentalHardForksEnabled (bug 421)
+    // Worker threads have their own module state: loading the genesis sets the PQ gate
+    // (`setPqGate`) before the header parser picks the PQ Dijkstra decoder (cached by path).
+    try {
+        await getShelleyGenesisConfig({ shelleyGenesisFile: job.config.shelleyGenesisFile } as any);
+    } catch { /* no genesis: classical parse path, validateHeader reports the failure */ }
     const parsed = await headerParser(job.rollForward);
     if (!parsed) {
         return {

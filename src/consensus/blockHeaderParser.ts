@@ -35,6 +35,45 @@ import {
 } from "../utils/epochFromSlotCalculations";
 import { getHeaderPrevHashHex, getHeaderSlot } from "../utils/eraAccessors";
 import { toHex } from "@harmoniclabs/uint8array-utils";
+import { pqGate } from "../pq/config";
+import { decodePqHeader, type PqHeader, type PqHeaderBody } from "../pq/header";
+
+/**
+ * PQ Dijkstra header as the parser wraps it into `MultiEraHeader`: the twelve
+ * fields keep the ledger-ts `DijkstraHeaderBody` names (so the era accessors,
+ * `shelleyFacts` and the validator's non-PQ code read it unchanged) but the
+ * values are the PQ objects / lengths. `bodyBytes` are the exact header body
+ * bytes from the wire (what the KES signature covers).
+ */
+export interface PqParsedHeader {
+    readonly __pq: true;
+    readonly body: PqHeaderBody;
+    readonly kesSignature: Uint8Array;
+    readonly bodyBytes: Uint8Array;
+}
+
+export function isPqParsedHeader(h: unknown): h is PqParsedHeader {
+    return typeof h === "object" && h !== null && (h as { __pq?: unknown }).__pq === true;
+}
+
+/** Raw CBOR bytes of the header body (first element of the `[body, signature]` header array). */
+function rawHeaderBodyBytes(rawHeaderBytes: Uint8Array): Uint8Array {
+    const lazy = Cbor.parseLazy(rawHeaderBytes);
+    if (lazy instanceof LazyCborArray && lazy.array.length === 2 && lazy.array[0] instanceof Uint8Array) {
+        return lazy.array[0]!;
+    }
+    throw new Error("PQ header: cannot isolate the raw header body bytes");
+}
+
+/** Wrap a decoded PQ Dijkstra header in the ledger-ts-compatible shape `MultiEraHeader` carries. */
+export function pqParsedHeader(pq: PqHeader, rawHeaderBytes: Uint8Array): PqParsedHeader {
+    return {
+        __pq: true,
+        body: pq.body,
+        kesSignature: pq.kesSignature,
+        bodyBytes: rawHeaderBodyBytes(rawHeaderBytes),
+    };
+}
 
 /**
  * Era numbering (matches cardano-ledger-ts `MultiEraHeader` / `MultiEraBlock`):
@@ -367,11 +406,18 @@ export async function headerParser(
         case 7:
             parsedHeader = parsePraosHeader(ConwayHeader, rawHeaderBytes);
             break;
-        case 8:
+        case 8: {
             // Dijkstra (HFC index 7): only with ExperimentalHardForksEnabled, like cardano-node (bug 421).
             if (!experimentalHardForksEnabled()) return null;
-            parsedHeader = DijkstraHeader.fromCbor(rawHeaderBytes);
+            const gate = pqGate();
+            if (gate.enabled) {
+                // PQ network: ledger-ts DijkstraHeader rejects the PQ field lengths (901/6148/2784 B).
+                parsedHeader = pqParsedHeader(decodePqHeader(rawHeaderBytes, gate), rawHeaderBytes) as unknown as typeof parsedHeader;
+            } else {
+                parsedHeader = DijkstraHeader.fromCbor(rawHeaderBytes);
+            }
             break;
+        }
         default:
             return null;
     }

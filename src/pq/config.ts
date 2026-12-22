@@ -74,3 +74,19 @@ export function pqConfigFromGenesis(
     }
     return { enabled: true, vrfSeed, kesAlgId, leiosVotesAlgId: leiosVotesAlgId ?? null, opcertReuse };
 }
+
+/**
+ * Process-wide active gate, set when a network's Shelley genesis is loaded
+ * (`getShelleyGenesisConfig`). Classical until then, so tests and classical
+ * networks are unaffected; the header parser reads it to choose the Dijkstra
+ * classical vs PQ decoder.
+ */
+let activeGate: PQConfig = CLASSICAL_PQ_CONFIG;
+
+export function setPqGate(cfg: PQConfig): void {
+    activeGate = cfg;
+}
+
+export function pqGate(): PQConfig {
+    return activeGate;
+}

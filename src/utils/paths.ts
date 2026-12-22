@@ -4,7 +4,7 @@ import type { GerolamoConfig } from "../network/peerManager";
 import type { ShelleyGenesisConfig } from "../types/ShelleyGenesisTypes";
 import type { ByronGenesisConfig } from "../consensus/byron/ByronOBFT";
 import { logger } from "./logger";
-import { pqConfigFromGenesis } from "../pq/config";
+import { pqConfigFromGenesis, setPqGate } from "../pq/config";
 
 const shelleyGenesisByPath = new Map<string, Promise<ShelleyGenesisConfig>>();
 const byronGenesisByPath = new Map<string, Promise<ByronGenesisConfig>>();
@@ -27,7 +27,7 @@ export function getShelleyGenesisConfig(
         .json()
         .then((value) => {
             const genesis = value as ShelleyGenesisConfig;
-            pqConfigFromGenesis(genesis); // throws on a malformed pqCrypto gate; classical nets unchanged
+            setPqGate(pqConfigFromGenesis(genesis)); // throws on a malformed pqCrypto gate; classical nets unchanged
             return genesis;
         });
     shelleyGenesisByPath.set(genesisPath, loading);

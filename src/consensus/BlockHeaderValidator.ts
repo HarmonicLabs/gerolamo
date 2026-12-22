@@ -21,7 +21,8 @@ import {
     ShelleyHeader,
     VrfCert,
 } from "@harmoniclabs/cardano-ledger-ts";
-import { isByronEra } from "./blockHeaderParser";
+import { isByronEra, isPqParsedHeader } from "./blockHeaderParser";
+import { pqConfigFromGenesis } from "../pq/config";
 import { praosVrfInput, tpraosVrfInput } from "./vrfInputs";
 import { vrf03Verify } from "./fastVrf";
 import { validateByronHeader } from "./ByronHeaderValidator";
@@ -66,7 +67,9 @@ function verifyKesCrypto(
     return tsKesVerify(signature, kesPeriod, pubKey, body);
 }
 
-let genesisCache: ShelleyGenesisConfig | null = null;
+// Keyed by genesis path: a single slot leaked the first config's genesis into every
+// later validation in the same process (e.g. a PQ genesis into a classical preview test).
+const genesisCache = new Map<string, ShelleyGenesisConfig>();
 
 /**
  * True when the header issuer is one of the Shelley genesis delegates.
@@ -100,10 +103,13 @@ const CERTIFIED_NATURAL_MAX = BigDecimal.fromString(
 async function getCachedShelleyGenesis(
     config: any,
 ): Promise<ShelleyGenesisConfig | null> {
-    if (genesisCache) return genesisCache;
+    const key = String(config?.shelleyGenesisFile ?? "");
+    const cached = genesisCache.get(key);
+    if (cached) return cached;
     try {
-        genesisCache = await getShelleyGenesisConfig(config);
-        return genesisCache;
+        const genesis = await getShelleyGenesisConfig(config);
+        genesisCache.set(key, genesis);
+        return genesis;
     } catch (error) {
         logger.error("Failed to load Shelley genesis config:", error);
         return null;
@@ -229,6 +235,32 @@ export class ValidatePostBabbageHeader {
     ): Promise<boolean | null> {
         const genesis = await getCachedShelleyGenesis(config);
         if (!genesis) return false;
+
+        // Post-quantum gate (`pqCrypto` in the Shelley genesis): the header carries CIP-0206
+        // objects (FN-DSA-512 issuer/opcert, LaV VRF, KES object), so the classical checks
+        // below (ECVRF, Ed25519, 32-byte keys, 448-byte KES signature) do not apply.
+        const pqCfg = pqConfigFromGenesis(genesis);
+        if (pqCfg.enabled) {
+            if (h.era !== 8 || !isPqParsedHeader(h.header)) return null;
+            // Lazy: headerVerify loads the Go PQ wasm (LaV / FN-DSA / Sum6KES); a static
+            // import would pull the wasm top-level await into every validation worker.
+            const { verifyPqHeaderCrypto } = await import("../pq/headerVerify");
+            const pq = h.header;
+            const slot = BigInt(pq.body.slot);
+            const ver = verifyPqHeaderCrypto(pqCfg, pq, pq.bodyBytes, {
+                vrfInput: this.getVrfInput(slot, nonce),
+                slot,
+                slotsPerKesPeriod: BigInt(genesis.slotsPerKESPeriod),
+                maxKesEvolutions: BigInt(genesis.maxKESEvolutions),
+            });
+            // options.skipVrf: epoch nonce not known yet (header VRF deferred to the main thread).
+            const passed = ver.opcert && ver.kes && (options?.skipVrf === true || ver.vrf);
+            if (!passed || headerTrace()) (passed ? logger.debug : logger.info).call(logger,
+                `PQ header validation ${passed ? "PASSED" : "FAILED"} era=${h.era} slot=${pq.body.slot}`,
+                { vrf: ver.vrf, opcert: ver.opcert, kes: ver.kes, passed },
+            );
+            return passed;
+        }
 
         const header = this.getEraHeader(h);
         if (

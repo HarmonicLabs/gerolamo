@@ -70,3 +70,6 @@ Implemented `src/pq/header.ts`:
 
 ## Next action
 Phase 6 witnesses/credentials: PQ transaction witnesses (CIP-0206 ML-DSA-44 verification in `src/consensus/rules/witnesses.ts`, gate-off rejection), then `BlockProducer` wiring / Bursa KES skey tree, then Phase 7.
+
+## Backlog (not on the Quantum Dingo D-path; asked by Mike in Discord — do not start without go)
+- [ ] Document Gerolamo's node modes in the Gerolamo MCP docs so users can ask about them: relay-only / info-only node, normal full node, the 3 Blockfrost modes (for Blockfrost users through full Blockfrost mode), and archive node mode that can adopt full cardano-db-sync schemas.

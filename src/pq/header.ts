@@ -31,7 +31,15 @@ export interface PqOpCert {
     readonly kesPubKey: Uint8Array;
     readonly sequenceNumber: bigint;
     readonly kesPeriod: bigint;
-    readonly signature: Uint8Array;
+    /**
+     * Cold signature object; null on a reuse header (compact form, auth `[]`):
+     * the ancestor that introduced the certificate stands for it.
+     */
+    readonly signature: Uint8Array | null;
+    /** Compact (opcert-reuse) wire form: fourth element is the auth array. */
+    readonly compact?: boolean;
+    /** Cold key object, carried only on a header that introduces the certificate (compact form). */
+    readonly coldVkey?: Uint8Array;
 }
 
 export interface PqEbAnnouncement {
@@ -52,6 +60,11 @@ export interface PqHeaderBody {
     readonly protocolVersion: { readonly major: number; readonly minor: number };
     readonly leiosCertified: boolean;
     readonly ebAnnouncement: PqEbAnnouncement | null;
+    /**
+     * false = the 10-field body without the Leios extension (what opcertReuse
+     * devnet headers carry); absent/true = 12 fields.
+     */
+    readonly leiosFields?: boolean;
 }
 
 export interface PqHeader {
@@ -96,7 +109,25 @@ function decodeOpcert(c: unknown): PqOpCert {
     const kesPubKey = fixedBytes(a.array[0], "operational_cert.kes_vkey", 32);
     const sequenceNumber = uintObj(a.array[1], "operational_cert.counter");
     const kesPeriod = uintObj(a.array[2], "operational_cert.kes_period");
-    const signature = bytesObj(a.array[3], "operational_cert.cold_signature");
+    const fourth = a.array[3];
+    if (fourth instanceof CborArray) {
+        // opcert-reuse (compact) form: auth = [] (reuse) | [[coldVkey, sig]] (introduction)
+        if (fourth.array.length === 0) {
+            return { kesPubKey, sequenceNumber, kesPeriod, signature: null, compact: true };
+        }
+        if (fourth.array.length !== 1) throw new Error("PQ header: operational_cert auth holds at most 1 element");
+        const pair = arrObj(fourth.array[0], "operational_cert.cold_auth", 2);
+        const coldVkey = bytesObj(pair.array[0], "operational_cert.cold_auth.issuer_vkey");
+        if (!isSignaturePublicKeyObject(coldVkey)) {
+            throw new Error("PQ header: operational_cert cold_auth issuer_vkey is not a signature public-key object");
+        }
+        const signature = bytesObj(pair.array[1], "operational_cert.cold_auth.signature");
+        if (!isSignatureObject(signature)) {
+            throw new Error("PQ header: operational_cert cold_auth signature is not a signature object");
+        }
+        return { kesPubKey, sequenceNumber, kesPeriod, signature, compact: true, coldVkey };
+    }
+    const signature = bytesObj(fourth, "operational_cert.cold_signature");
     if (!isSignatureObject(signature)) {
         throw new Error("PQ header: operational_cert cold_signature is not a signature object");
     }
@@ -122,15 +153,27 @@ function decodeEbAnnouncement(c: unknown): PqEbAnnouncement | null {
 
 /** Strict decoder for the body array (already parsed). Validates the PQ objects it carries. */
 export function decodePqHeaderBody(c: unknown): PqHeaderBody {
-    const a = arrObj(c, "header_body", PQ_DIJKSTRA_HEADER_BODY_FIELDS);
+    const a = arrObj(c, "header_body");
+    if (a.array.length !== 10 && a.array.length !== 12) {
+        throw new Error(`PQ header: header_body must have 10 or 12 fields, got ${a.array.length}`);
+    }
+    const withLeios = a.array.length === 12;
     const blockNumber = uintObj(a.array[0], "block_number");
     const slot = uintObj(a.array[1], "slot");
     const prevHash = a.array[2] instanceof CborSimple && (a.array[2] as CborSimple).simple === null
         ? null
         : fixedBytes(a.array[2], "prev_hash", 32);
+    const opCert = decodeOpcert(a.array[8]);
     const issuerPubKey = bytesObj(a.array[3], "issuer_vkey");
-    if (!isSignaturePublicKeyObject(issuerPubKey)) {
-        throw new Error("PQ header: issuer_vkey is not a signature public-key object");
+    if (opCert.compact) {
+        // reuse form: issuer is the pool key hash (28 B), never the cold key object
+        if (issuerPubKey.length !== 28) {
+            throw new Error(`PQ header: issuer_vkey must be the 28-byte pool key hash in the reuse form, got ${issuerPubKey.length}`);
+        }
+    } else {
+        if (!isSignaturePublicKeyObject(issuerPubKey)) {
+            throw new Error("PQ header: issuer_vkey is not a signature public-key object");
+        }
     }
     const vrfPubKey = bytesObj(a.array[4], "vrf_vkey");
     decodeAs(vrfPubKey, LOCAL_ALG_ID.LAV_128_FS, OBJ_KIND.PUBLIC_KEY);
@@ -138,16 +181,20 @@ export function decodePqHeaderBody(c: unknown): PqHeaderBody {
     const blockBodySizeN = uintObj(a.array[6], "block_body_size");
     if (blockBodySizeN > 0xffffffffn) throw new Error("PQ header: block_body_size out of uint32 range");
     const blockBodyHash = fixedBytes(a.array[7], "block_body_hash", 32);
-    const opCert = decodeOpcert(a.array[8]);
     const ver = arrObj(a.array[9], "header_version_info", 2);
     const major = uintObj(ver.array[0], "header_version_info.major");
     const minor = uintObj(ver.array[1], "header_version_info.minor");
     if (major > 0xffffffffn || minor > 0xffffffffn) throw new Error("PQ header: header_version_info out of uint32 range");
-    const lc = a.array[10];
-    if (!(lc instanceof CborSimple && typeof lc.simple === "boolean")) {
-        throw new Error("PQ header: block_body_contains_leios_cert is not a bool");
+    let leiosCertified = false;
+    let ebAnnouncement: PqEbAnnouncement | null = null;
+    if (withLeios) {
+        const lc = a.array[10];
+        if (!(lc instanceof CborSimple && typeof lc.simple === "boolean")) {
+            throw new Error("PQ header: block_body_contains_leios_cert is not a bool");
+        }
+        leiosCertified = lc.simple;
+        ebAnnouncement = decodeEbAnnouncement(a.array[11]);
     }
-    const ebAnnouncement = decodeEbAnnouncement(a.array[11]);
     return {
         blockNumber,
         slot,
@@ -159,8 +206,9 @@ export function decodePqHeaderBody(c: unknown): PqHeaderBody {
         blockBodyHash,
         opCert,
         protocolVersion: { major: Number(major), minor: Number(minor) },
-        leiosCertified: lc.simple,
+        leiosCertified,
         ebAnnouncement,
+        ...(withLeios ? {} : { leiosFields: false }),
     };
 }
 
@@ -192,6 +240,17 @@ function encodeOpcert(oc: PqOpCert): CborArray {
     if (oc.kesPubKey.length !== 32) throw new Error("PQ header: operational_cert.kes_vkey must be 32 bytes");
     if (oc.sequenceNumber < 0n || oc.sequenceNumber > U64_MAX) throw new Error("PQ header: operational_cert.counter out of uint64 range");
     if (oc.kesPeriod < 0n || oc.kesPeriod > U64_MAX) throw new Error("PQ header: operational_cert.kes_period out of uint64 range");
+    if (oc.compact) {
+        let auth = new CborArray([]);
+        if (oc.signature !== null) {
+            if (oc.coldVkey === undefined) throw new Error("PQ header: introduction opcert needs the cold key object");
+            if (!isSignaturePublicKeyObject(oc.coldVkey)) throw new Error("PQ header: operational_cert cold_auth issuer_vkey is not a signature public-key object");
+            if (!isSignatureObject(oc.signature)) throw new Error("PQ header: operational_cert cold_auth signature is not a signature object");
+            auth = new CborArray([new CborArray([new CborBytes(oc.coldVkey), new CborBytes(oc.signature)])]);
+        }
+        return new CborArray([new CborBytes(oc.kesPubKey), new CborUInt(oc.sequenceNumber), new CborUInt(oc.kesPeriod), auth]);
+    }
+    if (oc.signature === null) throw new Error("PQ header: non-compact operational_cert needs a cold_signature");
     if (!isSignatureObject(oc.signature)) throw new Error("PQ header: operational_cert cold_signature is not a signature object");
     return new CborArray([
         new CborBytes(oc.kesPubKey),
@@ -201,12 +260,14 @@ function encodeOpcert(oc: PqOpCert): CborArray {
     ]);
 }
 
-/** Encode the 12-field PQ Dijkstra header body to its CBOR array object. */
+/** Encode the PQ Dijkstra header body (10 fields without the Leios extension, else 12). */
 export function encodePqHeaderBodyObj(b: PqHeaderBody): CborArray {
     if (b.blockNumber < 0n || b.blockNumber > U64_MAX) throw new Error("PQ header: block_number out of uint64 range");
     if (b.slot < 0n || b.slot > U64_MAX) throw new Error("PQ header: slot out of uint64 range");
     if (b.prevHash !== null && b.prevHash.length !== 32) throw new Error("PQ header: prev_hash must be 32 bytes");
-    if (!isSignaturePublicKeyObject(b.issuerPubKey)) {
+    if (b.opCert.compact) {
+        if (b.issuerPubKey.length !== 28) throw new Error(`PQ header: issuer_vkey must be the 28-byte pool key hash in the reuse form, got ${b.issuerPubKey.length}`);
+    } else if (!isSignaturePublicKeyObject(b.issuerPubKey)) {
         throw new Error("PQ header: issuer_vkey is not a signature public-key object");
     }
     decodeAs(b.vrfPubKey, LOCAL_ALG_ID.LAV_128_FS, OBJ_KIND.PUBLIC_KEY);
@@ -214,6 +275,11 @@ export function encodePqHeaderBodyObj(b: PqHeaderBody): CborArray {
     const bodySize = u32(b.blockBodySize, "block_body_size");
     const major = u32(b.protocolVersion.major, "header_version_info.major");
     const minor = u32(b.protocolVersion.minor, "header_version_info.minor");
+    const withLeios = b.leiosFields ?? true;
+    if (!withLeios && !b.opCert.compact) throw new Error("PQ header: the 10-field body needs the compact (opcert reuse) form");
+    if (!withLeios && (b.leiosCertified || b.ebAnnouncement !== null)) {
+        throw new Error("PQ header: Leios fields need the 12-field body");
+    }
     let eb: CborSimple | CborArray = new CborSimple(null);
     if (b.ebAnnouncement !== null) {
         if (b.ebAnnouncement.hash.length !== 32) throw new Error("PQ header: eb_references_announcement.hash must be 32 bytes");
@@ -222,7 +288,7 @@ export function encodePqHeaderBodyObj(b: PqHeaderBody): CborArray {
             new CborUInt(BigInt(u32(b.ebAnnouncement.size, "eb_references_announcement.size"))),
         ]);
     }
-    return new CborArray([
+    const items = [
         new CborUInt(b.blockNumber),
         new CborUInt(b.slot),
         b.prevHash === null ? new CborSimple(null) : new CborBytes(b.prevHash),
@@ -233,9 +299,9 @@ export function encodePqHeaderBodyObj(b: PqHeaderBody): CborArray {
         new CborBytes(b.blockBodyHash),
         encodeOpcert(b.opCert),
         new CborArray([new CborUInt(BigInt(major)), new CborUInt(BigInt(minor))]),
-        new CborSimple(b.leiosCertified),
-        eb,
-    ]);
+    ];
+    if (withLeios) items.push(new CborSimple(b.leiosCertified), eb);
+    return new CborArray(items);
 }
 
 export function encodePqHeaderBody(b: PqHeaderBody): Uint8Array {

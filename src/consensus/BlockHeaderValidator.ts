@@ -23,6 +23,7 @@ import {
 } from "@harmoniclabs/cardano-ledger-ts";
 import { isByronEra, isPqParsedHeader } from "./blockHeaderParser";
 import { pqConfigFromGenesis } from "../pq/config";
+import type { PqOpcertReuseKnown } from "../pq/headerVerify";
 import { praosVrfInput, tpraosVrfInput } from "./vrfInputs";
 import { vrf03Verify } from "./fastVrf";
 import { validateByronHeader } from "./ByronHeaderValidator";
@@ -252,12 +253,13 @@ export class ValidatePostBabbageHeader {
                 slot,
                 slotsPerKesPeriod: BigInt(genesis.slotsPerKESPeriod),
                 maxKesEvolutions: BigInt(genesis.maxKESEvolutions),
+                opcertReuseKnown: options?.opcertReuseKnown,
             });
             // options.skipVrf: epoch nonce not known yet (header VRF deferred to the main thread).
             const passed = ver.opcert && ver.kes && (options?.skipVrf === true || ver.vrf);
             if (!passed || headerTrace()) (passed ? logger.debug : logger.info).call(logger,
                 `PQ header validation ${passed ? "PASSED" : "FAILED"} era=${h.era} slot=${pq.body.slot}`,
-                { vrf: ver.vrf, opcert: ver.opcert, kes: ver.kes, passed },
+                { vrf: ver.vrf, opcert: ver.opcert, kes: ver.kes, passed, ...(ver.reused ? { reused: true } : {}) },
             );
             return passed;
         }
@@ -597,6 +599,12 @@ export interface HeaderValidationOptions {
      * now, the VRF and the leader rule once the nonce is known (before the block is applied).
      */
     skipVrf?: boolean;
+    /**
+     * PQ `opcertReuse` networks: the reuse-form headers carry no cold signature, so the
+     * validator asks this lookup whether an ancestor header introduced that certificate
+     * (pool hash, hot KES key, counter, KES period). Absent -> reuse headers fail closed.
+     */
+    opcertReuseKnown?: PqOpcertReuseKnown;
 }
 
 export async function validateHeader(

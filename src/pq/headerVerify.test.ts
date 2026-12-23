@@ -98,7 +98,7 @@ describe("PQ header crypto verification", () => {
         expect(pqVerifyOpcertSig(header.body.issuerPubKey, header.body.opCert)).toBe(true);
         const otherCold = pqGenerateColdKey(fill(0x44));
         expect(pqVerifyOpcertSig(otherCold.vkeyObj, header.body.opCert)).toBe(false);
-        const sig = Uint8Array.from(header.body.opCert.signature);
+        const sig = Uint8Array.from(header.body.opCert.signature!);
         sig[sig.length - 1] ^= 0xff;
         const tampered = { ...header.body.opCert, signature: sig };
         expect(pqVerifyOpcertSig(header.body.issuerPubKey, tampered)).toBe(false);

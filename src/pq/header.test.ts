@@ -84,7 +84,7 @@ describe("PQ Dijkstra header codec", () => {
             new CborArray([new CborUInt(12n), new CborUInt(0n)]),
         ]));
         const raw = Cbor.encode(new CborArray([Cbor.parse(tenFields), new CborBytes(SUM6_KES_SIG())]));
-        expect(() => decodePqHeader(raw)).toThrow(/12 fields/);
+        expect(() => decodePqHeader(raw)).toThrow(/cold_signature/);
     });
 
     test("rejects classical or malformed field values", () => {

@@ -12,7 +12,7 @@ Plan: `docs/pq/PLAN.md`
 | 4 pool keys / opcert / KES | partial | `src/pq/opcert.ts` helpers + `src/pool/keystorePq.ts` Bursa PQ envelope loaders/writers (cold skey/vkey, vrf skey/vkey, kes vkey, opcert); KES skey Sum-tree codec + BlockProducer/operator wiring left |
 | 5 header parse / validate / forge | done | codec `src/pq/header.ts` + crypto `src/pq/headerVerify.ts` + parser/validator wiring + `src/pool/forgePq.ts` (`forgePqBlock`); forge→parse→validate round-trip test |
 | 6 witnesses / credentials | todo | |
-| 7 PQ devnet genesis + multi-pool run | in progress (D0 done) | live Quantum Dingo devnet (magic 165): config bundle inspected, real headers/blocks captured in `src/pq/__vectors__/quantum-dingo/`, wire facts in `docs/pq/DEVNET_NOTES.md`, join plan in `docs/pq/DEVNET_JOIN_PLAN.md` |
+| 7 PQ devnet genesis + multi-pool run | in progress (D0+D1 done) | live Quantum Dingo devnet (magic 165): real headers/blocks captured in `src/pq/__vectors__/quantum-dingo/`, wire facts in `docs/pq/DEVNET_NOTES.md`, join plan in `docs/pq/DEVNET_JOIN_PLAN.md`; header codec + validation now handle the compact opcert-reuse form + 10-field bodies (fixtures test `src/pq/quantumDingo.test.ts`) |
 | 8 measurement + conformance report | todo | |
 | 9 Leios votes (defer) | todo | only with Leios on Gerolamo |
 

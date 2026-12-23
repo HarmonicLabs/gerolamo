@@ -6,10 +6,11 @@
  * The id is blake2b-256 of the body bytes as submitted (not of the whole transaction).
  */
 import { Cbor, CborArray, CborBytes, CborMap, CborTag, CborUInt, type CborObj } from "@harmoniclabs/cbor";
-import { ConwayTx, DijkstraTx } from "@harmoniclabs/cardano-ledger-ts";
+import { ConwayTx, DijkstraTx, DijkstraTxBody } from "@harmoniclabs/cardano-ledger-ts";
 import { blake2b_256 } from "@harmoniclabs/crypto";
 import { toHex } from "@harmoniclabs/uint8array-utils";
 import { utxoRefOf } from "../consensus/rules/resolvedUtxo";
+import { pqGate } from "../pq/config";
 
 const concatBytes = (...parts: Uint8Array[]): Uint8Array => {
     const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
@@ -136,10 +137,26 @@ export function parseConwayMempoolTx(bytes: Uint8Array): MempoolTx {
     };
 }
 
+/** PQ fallback witness set: raw CIP-0206 vkey witness objects (other witness kinds left to ledger-ts). */
+function pqWitnessSetFromBytes(bytes: Uint8Array): any {
+    const out: any = { vkeyWitnesses: [], bootstrapWitnesses: [] };
+    const parsed = Cbor.parse(bytes);
+    if (!(parsed instanceof CborMap)) return out;
+    for (const { k, v } of parsed.map) {
+        if (!(k instanceof CborUInt) || Number(k.num) !== 0) continue;
+        const arr = v instanceof CborTag ? v.data : v;
+        if (!(arr instanceof CborArray)) continue;
+        out.vkeyWitnesses = arr.array
+            .filter((p: any): p is CborArray => p instanceof CborArray && p.array.length === 2 && p.array[0] instanceof CborBytes && p.array[1] instanceof CborBytes)
+            .map((p: any) => ({ vkey: (p.array[0] as CborBytes).bytes, signature: (p.array[1] as CborBytes).bytes }));
+    }
+    return out;
+}
+
 /**
  * Dijkstra `mempool_transaction` (`[body, wits, aux]`, or the legacy `[body, wits, true, aux]`):
- * the body carries sub-transactions; the id is `hashTx` over the block-format transaction
- * (`[body, wits, aux, is_valid]`), so the id is computed from the canonical block bytes.
+ * the body carries sub-transactions; the id is `blake2b_256(body)` like every era
+ * (verified on-chain: the devnet drip tx `703ad603…` is its body hash).
  */
 export function parseDijkstraMempoolTx(bytes: Uint8Array): MempoolTx {
     if (!(bytes[0] === 0x83 || bytes[0] === 0x84)) throw new Error("not a Dijkstra mempool transaction");
@@ -151,8 +168,15 @@ export function parseDijkstraMempoolTx(bytes: Uint8Array): MempoolTx {
     const auxRaw = parts[mempoolFlag ? 3 : 2]!;
     const auxBytes = auxRaw.length === 1 && auxRaw[0] === 0xf6 ? null : auxRaw;
     const blockBytes = concatBytes(new Uint8Array([0x84]), bodyBytes, witnessSetBytes, auxBytes ?? new Uint8Array([0xf6]), new Uint8Array([0xf5]));
-    const blockTxIdBytes = new Uint8Array(blake2b_256(blockBytes));
-    const tx: any = DijkstraTx.fromCbor(bytes);
+    let tx: any;
+    try {
+        tx = DijkstraTx.fromCbor(bytes);
+    } catch (err) {
+        // PQ vkey witnesses are CIP-0206 objects (variable length, not 32-byte Ed25519 keys):
+        // ledger-ts rejects them, so read the body alone and the witnesses from the raw bytes.
+        if (!pqGate().enabled) throw err;
+        tx = { body: DijkstraTxBody.fromCbor(bodyBytes), witnesses: pqWitnessSetFromBytes(witnessSetBytes) };
+    }
 
     let totalCollateral: bigint | null = null, networkId: number | null = null, auxDataHash: string | null = null, scriptDataHash: string | null = null, currentTreasuryValue: bigint | null = null;
     let outputSlices: Uint8Array[] = [], collateralReturnSlice: Uint8Array | null = null;
@@ -184,8 +208,8 @@ export function parseDijkstraMempoolTx(bytes: Uint8Array): MempoolTx {
     const body = tx.body;
     const bodyHashBytes = new Uint8Array(blake2b_256(bodyBytes));
     return {
-        bytes, era: 8, blockBytes, blockTxIdBytes, bodyHashBytes, subTransactions: (body?.subTransactions ?? []) as any[],
-        txId: toHex(blockTxIdBytes), txIdBytes: blockTxIdBytes, body, witnessSet: tx.witnesses, isValid: true,
+        bytes, era: 8, blockBytes, blockTxIdBytes: bodyHashBytes, bodyHashBytes, subTransactions: (body?.subTransactions ?? []) as any[],
+        txId: toHex(bodyHashBytes), txIdBytes: bodyHashBytes, body, witnessSet: tx.witnesses, isValid: true,
         bodyBytes, witnessSetBytes, auxBytes,
         wireSize: bytes.length, size: blockBytes.length - 1,
         outputSlices, collateralReturnSlice, withdrawals, totalCollateral, networkId, auxDataHash, scriptDataHash, currentTreasuryValue,

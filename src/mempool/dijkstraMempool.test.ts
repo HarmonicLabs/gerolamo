@@ -49,11 +49,11 @@ class FakeLedger implements MempoolLedgerView {
 }
 
 describe("Dijkstra mempool (bug 432)", () => {
-    test("the golden Dijkstra mempool transaction parses with hashTx and a block form", () => {
+    test("the golden Dijkstra mempool transaction parses with a body-hash txid and a block form", () => {
         const tx = DijkstraTx.fromCbor(golden);
         const parsed = parseMempoolTx(golden, 8);
         expect(parsed.era).toBe(8);
-        expect(parsed.txId).toBe(toHex(tx.hashTx()));
+        expect(parsed.txId).toBe(toHex(new Uint8Array(blake2b_256(parsed.bodyBytes))));
         expect(parsed.subTransactions.length).toBeGreaterThan(0);
         expect(parsed.inputs.length).toBe(1);
         expect(parsed.blockBytes[0]).toBe(0x84);
@@ -62,11 +62,11 @@ describe("Dijkstra mempool (bug 432)", () => {
         expect(block.array.length).toBe(4);
         expect((block.array[3] as any).simple).toBe(true);
     });
-    test("the block form is byte-identical to the hashTx input and survives splitTx (era 8)", () => {
+    test("the block form is byte-identical to the canonical 4-element tx and survives splitTx (era 8)", () => {
         const parsed = parseMempoolTx(golden, 8);
         const blockBytes = mempoolToBlockTransactionBytes(golden);
         expect(toHex(blockBytes)).toBe(toHex(parsed.blockBytes));
-        expect(toHex(new Uint8Array(blake2b_256(blockBytes)))).toBe(parsed.txId);
+        expect(toHex(new Uint8Array(blake2b_256(parsed.bodyBytes)))).toBe(parsed.txId);
         const parts = splitTx(parsed.blockTxIdBytes, blockBytes, 8);
         expect(parts.isValid).toBe(true);
         const asm = assembleBody([parts], 1_000_000);

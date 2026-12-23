@@ -36,6 +36,7 @@ import {
 import { getHeaderPrevHashHex, getHeaderSlot } from "../utils/eraAccessors";
 import { toHex } from "@harmoniclabs/uint8array-utils";
 import { pqGate } from "../pq/config";
+import { decodePqBlockView } from "./pqBlock";
 import { decodePqHeader, type PqHeader, type PqHeaderBody } from "../pq/header";
 
 /**
@@ -456,9 +457,14 @@ export async function blockParser(
         )
     ) return;
 
-    // Structure is checked by MultiEraBlock.fromCbor itself; the range was already
+    // Structure is checked by the decoder; the range was already
     // identity- and body-hash-verified from these same bytes (no extra lazy parse).
-    const newMultiEraBlock = MultiEraBlock.fromCbor(newBlock.blockData);
+    // PQ gate: ledger-ts `MultiEraBlock.fromCbor` rejects the compact header and the
+    // CIP-0206 witness objects, so the PQ block view handles the body instead.
+    const gate = pqGate();
+    const newMultiEraBlock: MultiEraBlock = gate.enabled
+        ? (decodePqBlockView(newBlock.blockData, gate) as unknown as MultiEraBlock)
+        : MultiEraBlock.fromCbor(newBlock.blockData);
 
 
     return newMultiEraBlock;

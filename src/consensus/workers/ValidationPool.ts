@@ -16,6 +16,7 @@ import {
     runBlockRulesJob,
 } from "./validationJob";
 import { runWitnessVerifyJob, type WitnessVerifyJob, type WitnessVerifyResult } from "./witnessJob";
+import { pqGate } from "../../pq/config";
 import { runMempoolPlutusJob, type MempoolPlutusJob, type MempoolPlutusResult } from "../../mempool/plutusJob";
 
 /**
@@ -218,7 +219,10 @@ export class ValidationPool {
      */
     verifyBlockWitnesses(block: Uint8Array): Promise<BlockWitnessResult> {
         if (this.closed) return Promise.reject(new Error("ValidationPool closed"));
-        if (this.workers.length === 0) return Promise.resolve(runBlockWitnessJob({ kind: "blockWitnesses", block }));
+        // PQ gate: the worker needs the block decoder + witness collection for the same network.
+        const gate = pqGate();
+        const pq = gate.enabled ? { kesAlgId: gate.kesAlgId } : undefined;
+        if (this.workers.length === 0) return Promise.resolve(runBlockWitnessJob({ kind: "blockWitnesses", block, ...(pq ? { pq } : {}) }));
         const worker = this.leastLoadedWorker();
         const weight = Math.max(1, Math.ceil(block.length / 16384));
         this.load.set(worker, (this.load.get(worker) ?? 0) + weight);
@@ -226,7 +230,7 @@ export class ValidationPool {
         return new Promise<BlockWitnessResult>((resolve, reject) => {
             this.pending.set(id, { resolve, reject, worker, weight });
             const copy = fresh(block);
-            worker.postMessage({ id, job: { kind: "blockWitnesses", block: copy } }, [copy.buffer]);
+            worker.postMessage({ id, job: { kind: "blockWitnesses", block: copy, ...(pq ? { pq } : {}) } }, [copy.buffer]);
         });
     }
 

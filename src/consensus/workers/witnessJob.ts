@@ -4,6 +4,8 @@
  * which keys signed and which keys were required.
  */
 import { verifyEd25519Fast } from "../fastEd25519";
+import { isSignaturePublicKeyObject } from "../../pq/object";
+import { verifyPqWitnessObject } from "../../pq/witnessVerify";
 
 export interface WitnessItem {
     /** 32-byte ed25519 public key (Byron 64-byte keys are trimmed by the caller). */
@@ -29,6 +31,8 @@ export function isWitnessVerifyJob(job: unknown): job is WitnessVerifyJob {
 export function runWitnessVerifyJob(job: WitnessVerifyJob): WitnessVerifyResult {
     const ok = job.items.map((it) => {
         try {
+            // CIP-0206 witness objects (gate on) vs ed25519 (gate off); the object header tells them apart.
+            if (isSignaturePublicKeyObject(it.publicKey)) return verifyPqWitnessObject(it.publicKey, it.signature, it.message);
             return it.publicKey.length === 32 && it.signature.length === 64 && verifyEd25519Fast(it.signature, it.message, it.publicKey);
         } catch {
             return false;

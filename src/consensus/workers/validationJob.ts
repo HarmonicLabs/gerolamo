@@ -7,6 +7,8 @@ import { MultiEraBlock } from "@harmoniclabs/cardano-ledger-ts";
 import { fromHex, toHex } from "@harmoniclabs/uint8array-utils";
 import { blake2b_224, blake2b_256 } from "@harmoniclabs/crypto";
 import { blockFetchHeaderIdentity, headerParser } from "../blockHeaderParser";
+import { decodePqBlockView } from "../pqBlock";
+import { pqConfigFromGenesis, setPqGate } from "../../pq/config";
 import { verifyBlockBodyHash } from "../bodyHash";
 import { verifyByronBlockSignature, type ByronBlockSignatureCheck } from "../byron/ByronCrypto";
 import { validateHeader } from "../BlockHeaderValidator";
@@ -112,8 +114,11 @@ function shelleyFacts(era: number, header: any): HeaderValidationResult["shelley
         const leaderValue = era >= 6
             ? praosLeaderValue(bytesOf(body.vrfResult?.proofHash) ?? new Uint8Array(0))
             : new Uint8Array(bytesOf(body.leaderVrfResult?.proofHash) ?? new Uint8Array(0));
+        // PQ gate (genesis `pqCrypto`): the issuer is the 28-byte pool key hash on compact
+        // (opcert reuse) headers — hashing it again would not match the pool ID. Classical: blake2b_224(key).
+        const issuerHash = issuer.length === 28 ? issuer : blake2b_224(issuer);
         return {
-            issuerHash: toHex(blake2b_224(issuer)),
+            issuerHash: toHex(issuerHash),
             vrfKeyHash: toHex(blake2b_256(vrf)),
             leaderValue,
             opcertCounter: Number(body.opCert?.sequenceNumber ?? -1),
@@ -297,6 +302,8 @@ export interface BlockWitnessJob {
     kind: "blockWitnesses";
     /** `[era, block]` bytes. */
     block: Uint8Array;
+    /** PQ gate: `kesAlgId` lets the worker read the PQ block header (absent = classical). */
+    pq?: { kesAlgId: number | null };
 }
 
 export interface BlockWitnessResult {
@@ -317,7 +324,7 @@ export function isBlockWitnessJob(job: unknown): job is BlockWitnessJob {
  */
 export function runBlockWitnessJob(job: BlockWitnessJob): BlockWitnessResult {
     try {
-        const meb: any = MultiEraBlock.fromCbor(job.block);
+        const meb: any = job.pq ? decodePqBlockView(job.block, { kesAlgId: job.pq.kesAlgId }) : MultiEraBlock.fromCbor(job.block);
         if (Number(meb.era) < 2) return { ok: null, count: 0, reason: "byron" };
         const b: any = meb.block;
         const bodies: any[] = b.transactionBodies ?? [];
@@ -326,7 +333,7 @@ export function runBlockWitnessJob(job: BlockWitnessJob): BlockWitnessResult {
         for (let i = 0; i < bodies.length; i++) {
             const bodyHashHex = String(bodies[i].hash?.toString?.() ?? "");
             const bodyHash = bodyHashHex ? fromHex(bodyHashHex) : new Uint8Array(blake2b_256(bodies[i].toCborBytes()));
-            items.push(...collectShelleyWitnesses(bodyHash, wits[i]).items);
+            items.push(...collectShelleyWitnesses(bodyHash, wits[i], !!job.pq).items);
         }
         if (items.length === 0) return { ok: [], count: 0 };
         return { ok: runWitnessVerifyJob({ kind: "witnesses", items }).ok, count: items.length };
@@ -399,7 +406,11 @@ export async function runBlockRulesJob(job: BlockRulesJob): Promise<BlockRulesRe
         // Workers start with the default (preprod) slot geometry; Plutus contexts turn slots into
         // POSIX time with it (txpath finding 140), so take the job's network.
         if (job.config?.network) pinJobNetwork(job.config.network);
-        const meb: any = MultiEraBlock.fromCbor(job.block);
+        // The job carries the genesis: pin the worker's PQ gate so the block decoder and witness
+        // collection follow the network (classical networks: no pqCrypto -> classical gate).
+        const gate = pqConfigFromGenesis(job.genesis as { pqCrypto?: any } | null);
+        setPqGate(gate);
+        const meb: any = gate.enabled ? decodePqBlockView(job.block, gate) : MultiEraBlock.fromCbor(job.block);
         if (Number(meb.era) < 2) return { outcome: null, reason: "byron" };
         const t1 = performance.now();
         const outcome = await evaluateShelleyBlockWithInputs(

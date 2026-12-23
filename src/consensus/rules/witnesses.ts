@@ -17,6 +17,8 @@ import { blake2b_224 } from "@harmoniclabs/crypto";
 import { sha3_256 } from "@noble/hashes/sha3";
 import { toHex } from "@harmoniclabs/uint8array-utils";
 import type { WitnessItem } from "../workers/witnessJob";
+import { pqGate } from "../../pq/config";
+import { isSignatureObject, isSignaturePublicKeyObject } from "../../pq/object";
 
 export interface CollectedWitnesses {
     items: WitnessItem[];
@@ -79,8 +81,30 @@ export function bootstrapAddressRoot(pubKey: Uint8Array, chainCode: Uint8Array, 
     return byronAddressRoot(0, 0, key, attributesCbor);
 }
 
-export function collectShelleyWitnesses(bodyHash: Uint8Array, witnessSet: any): CollectedWitnesses {
+export function collectShelleyWitnesses(bodyHash: Uint8Array, witnessSet: any, pqEnabled = pqGate().enabled): CollectedWitnesses {
     const out: CollectedWitnesses = { items: [], proves: [], problems: [] };
+    if (pqEnabled) {
+        // PQ gate on (gouroboros ValidatePQWitnesses): vkey witnesses must be CIP-0206 objects; ed25519
+        // and bootstrap witnesses are rejected. The key hash is blake2b_224 over the key object.
+        for (const w of (witnessSet?.vkeyWitnesses ?? []) as any[]) {
+            const vkey = bytesOf(w.vkey);
+            const sig = bytesOf(w.signature);
+            if (!vkey || !sig) {
+                out.problems.push("vkey witness without key or signature");
+                continue;
+            }
+            if (!isSignaturePublicKeyObject(vkey) || !isSignatureObject(sig)) {
+                out.problems.push("vkey witness is not a post-quantum object (post-quantum gate is on)");
+                continue;
+            }
+            out.items.push({ publicKey: vkey, signature: sig, message: bodyHash });
+            out.proves.push({ kind: "key", hash: toHex(blake2b_224(vkey)) });
+        }
+        if ((witnessSet?.bootstrapWitnesses ?? []).length > 0) {
+            out.problems.push("bootstrap witness rejected (post-quantum gate is on)");
+        }
+        return out;
+    }
     for (const w of (witnessSet?.vkeyWitnesses ?? []) as any[]) {
         const vkey = bytesOf(w.vkey);
         const sig = bytesOf(w.signature);

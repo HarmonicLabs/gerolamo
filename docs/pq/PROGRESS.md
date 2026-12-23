@@ -9,7 +9,7 @@ Plan: `docs/pq/PLAN.md`
 | 1 PQ primitives (+ KATs) | partial (spike) | verify/sign for all five schemes; KATs green; see Phase 1 notes below |
 | 2 `src/pq/object.ts` CIP-0206 codec | done | alg table + codec; 8 encoding + 8 rejection vectors; see Phase 2 notes |
 | 3 genesis `pqCrypto` gate | done | `src/pq/config.ts` + genesis load check at src/utils/paths.ts; see Phase 3 notes |
-| 4 pool keys / opcert / KES | partial | pure helpers in `src/pq/opcert.ts` (cold key obj, opcert sign/check, KES object sign/verify + scheme selection); keystore/operator/forge wiring left |
+| 4 pool keys / opcert / KES | partial | `src/pq/opcert.ts` helpers + `src/pool/keystorePq.ts` Bursa PQ envelope loaders/writers (cold skey/vkey, vrf skey/vkey, kes vkey, opcert); KES skey Sum-tree codec + BlockProducer/operator wiring left |
 | 5 header parse / validate / forge | done | codec `src/pq/header.ts` + crypto `src/pq/headerVerify.ts` + parser/validator wiring + `src/pool/forgePq.ts` (`forgePqBlock`); forge→parse→validate round-trip test |
 | 6 witnesses / credentials | todo | |
 | 7 PQ devnet genesis + multi-pool run | todo | target the public Quantum Dingo testnet (quantum-dingo.uplc.dev) - genesis/topology published, Bean cross-client; see PLAN Phase 7 + docs/pq/DINGO_PQ_COST_NOTES.md |
@@ -49,7 +49,9 @@ Implemented `src/pq/opcert.ts`:
 - `pqCheckOpcert(oc, input)` mirrors `checkOperationalCert`: object shape + cold sig + KES key match + period window + on-chain counter rules; malformed objects fail closed.
 - `pqKesScheme(cfg)` selects `sum6KesFndsa512` (`0xF101`, default) or `hashedCompactSum6KesFndsa512` (`0xF102`) from `PQConfig.kesAlgId`; `pqKesSignObject` / `pqKesVerifyObject` wrap scheme signatures in `0xF101`/`0xF102` signature objects and reject cross-scheme, raw Ed25519 or malformed bytes.
 - **Tests:** `bun test src/pq/opcert.test.ts --timeout 30000` -> 7 pass / 94 expect calls (16.7 s, FN-DSA wasm); `tsc --noEmit` clean. Covers object shapes, opcert round-trip at evolutions 0/32/61, period expiry, counter below/skips-ahead, tamper/wrong-key, sum6 + hashed compact KES at periods 0/5/33/63, period 64 throws, cross-scheme rejection.
-- Remaining Phase 4 glue: `src/pool/keystore.ts` / `operator.ts` / `forge.ts` still decode cardano-cli classical envelopes; PQ TextEnvelope types, PQ key files and forge header fields come with Phase 5 header work.
+- Keystore glue: `src/pool/keystorePq.ts` (Bursa `pq-prototype` TextEnvelope formats, `PQEnvelopeType`): `loadPqColdSigningKey` (32-B seed -> `PqColdKey`), `loadPqColdVerificationKey` (901-B FN-DSA object, `decodeAs`-validated), `loadPqVrfSigningKey(skey, vkey?, vrfParamsSeed)` (32-B LaV seed -> vkey object + `vrf.vkey` mismatch check), `loadPqKesVerificationKey` (32-B root), `decodePqOperationalCert` / `encodePqOperationalCert` / `readPqOperationalCert` (`[[kes_vkey, counter, kes_period, coldSigObject], coldVkeyObject]`, objects validated). Kept out of the validation-worker import graph (loads the Go wasm).
+- **Tests:** `src/pool/keystorePq.test.ts` -> 4 pass / 15 expect calls (cold skey/vkey + classical-type rejection, VRF derive + vkey mismatch, KES root, opcert round-trip passing `pqCheckOpcert`); `tsc --noEmit` clean.
+- Remaining Phase 4 glue: Bursa KES signing key (`KesSigningKeyPQ_sum6kes_fndsa512_EXPERIMENTAL`, `[period, data]` with `SumSecretKey.Data` tree, not the 32-B seed) needs the Sum6 secret-key tree codec; `BlockProducer`/`operator.ts` do not call the PQ loaders yet.
 
 ## Phase 5 notes (codec done; wiring pending)
 Implemented `src/pq/header.ts`:
@@ -67,4 +69,4 @@ Implemented `src/pq/header.ts`:
 - Wiring still to do (Phase 4 keystore/operator): Bursa PQ TextEnvelope types — `StakePoolSigningKeyPQ_fndsa512_EXPERIMENTAL` (32-B seed), `StakePoolVerificationKeyPQ_fndsa512_EXPERIMENTAL` (901-B object), `VrfSigningKeyPQ_lav128_EXPERIMENTAL` (seed) / `VrfVerificationKeyPQ_lav128_EXPERIMENTAL` (6148-B object), `KesSigningKeyPQ_sum6kes_fndsa512_EXPERIMENTAL` (`[period, data]`, data = Sum6 SumSecretKey tree, 608-like layout — NOT the 32-B seed our stateless scheme uses, so reading a Bursa KES skey needs the Sum tree serialization ported), `KesVerificationKeyPQ_sum6kes_fndsa512_EXPERIMENTAL` (32-B root). Opcert PQ envelope: `[[kesVkey, issueNumber, kesPeriod, coldSig], coldVkey]`.
 
 ## Next action
-Phase 4 keystore/operator glue: PQ TextEnvelope loaders in `keystore.ts` (cold / VRF seed+object, KES vkey; KES skey needs the Sum6 secret-key tree codec) + operator PQ key generation, then Phase 6 witnesses.
+Phase 6 witnesses/credentials: PQ transaction witnesses (CIP-0206 ML-DSA-44 verification in `src/consensus/rules/witnesses.ts`, gate-off rejection), then `BlockProducer` wiring / Bursa KES skey tree, then Phase 7.

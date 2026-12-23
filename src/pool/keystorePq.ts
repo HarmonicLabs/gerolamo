@@ -6,13 +6,17 @@
  * Unlike the classical keystore this loads the Go PQ wasm (via `schemes/`), so
  * keep it out of the validation-worker import graph.
  */
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { randomBytes } from "node:crypto";
 import { Cbor, CborArray, CborBytes, CborUInt } from "@harmoniclabs/cbor";
-import { envelopeBytes, readTextEnvelope, type TextEnvelope } from "./keystore";
+import { envelopeBytes, envelopeOfBytes, readTextEnvelope, writeTextEnvelope, type TextEnvelope } from "./keystore";
 import { LOCAL_ALG_ID, OBJ_KIND } from "../pq/alg";
 import { decodeAs } from "../pq/object";
 import { encodeObject } from "../pq/object";
-import { pqGenerateColdKey, type PqColdKey, type PqOpcertFields } from "../pq/opcert";
+import { pqGenerateColdKey, pqSignOpcert, type PqColdKey, type PqOpcertFields } from "../pq/opcert";
 import { lav128fs } from "../pq/schemes/lav";
+import { hashedCompactSum6KesFndsa512 } from "../pq/schemes/sum6kes";
 
 /** Envelope `type` strings of the Bursa PQ key files (`*_EXPERIMENTAL` suffix as written there). */
 export const PQEnvelopeType = {
@@ -97,4 +101,50 @@ export function encodePqOperationalCert(oc: PqOperationalCert): TextEnvelope {
 
 export function readPqOperationalCert(path: string): PqOperationalCert {
     return decodePqOperationalCert(readTextEnvelope(path, PQEnvelopeType.operationalCert));
+}
+
+/** Pool keys generated offline: cold FN-DSA-512, LaV-128-FS VRF, hashed-compact Sum6 KES + opcert. */
+export interface PqPoolKeys {
+    cold: PqColdKey;
+    vrfSeed: Uint8Array;
+    vrfVkeyObj: Uint8Array;
+    kesSeed: Uint8Array;
+    kesVkey: Uint8Array;
+    opcert: PqOpcertFields;
+}
+
+const bytes32 = (s: Uint8Array | undefined): Uint8Array =>
+    s === undefined ? new Uint8Array(randomBytes(32)) : Uint8Array.from(s);
+
+export function generatePqPoolKeys(
+    vrfParamsSeed: Uint8Array,
+    seeds: { coldSeed?: Uint8Array; vrfSeed?: Uint8Array; kesSeed?: Uint8Array } = {},
+): PqPoolKeys {
+    const cold = pqGenerateColdKey(seeds.coldSeed);
+    const vrfSeed = bytes32(seeds.vrfSeed);
+    const vrfVkeyObj = encodeObject(LOCAL_ALG_ID.LAV_128_FS, OBJ_KIND.PUBLIC_KEY, lav128fs.publicKey(vrfParamsSeed, vrfSeed));
+    const kesSeed = bytes32(seeds.kesSeed);
+    const kesVkey = hashedCompactSum6KesFndsa512.publicKey(kesSeed);
+    if (kesVkey.length !== 32) throw new Error("KES root must be 32 bytes");
+    const opcert = pqSignOpcert(kesVkey, 0n, 0n, cold);
+    return { cold, vrfSeed, vrfVkeyObj, kesSeed, kesVkey, opcert };
+}
+
+/** Write Bursa-compatible PQ key envelopes; `kes.seed` (hex) keeps the 32-byte seed for the TS KES scheme. */
+export function writePqPoolKeys(dir: string, keys: PqPoolKeys): void {
+    mkdirSync(dir, { recursive: true });
+    writeTextEnvelope(join(dir, "cold.skey"), envelopeOfBytes(PQEnvelopeType.coldSigningKey, "Cold Signing Key (post-quantum, experimental)", keys.cold.seed));
+    writeTextEnvelope(join(dir, "cold.vkey"), envelopeOfBytes(PQEnvelopeType.coldVerificationKey, "Cold Verification Key (post-quantum, experimental)", keys.cold.vkeyObj));
+    writeTextEnvelope(join(dir, "vrf.skey"), envelopeOfBytes(PQEnvelopeType.vrfSigningKey, "VRF Signing Key (post-quantum, experimental)", keys.vrfSeed));
+    writeTextEnvelope(join(dir, "vrf.vkey"), envelopeOfBytes(PQEnvelopeType.vrfVerificationKey, "VRF Verification Key (post-quantum, experimental)", keys.vrfVkeyObj));
+    writeTextEnvelope(join(dir, "kes.vkey"), envelopeOfBytes(PQEnvelopeType.kesVerificationKey, "KES Verification Key (post-quantum, experimental)", keys.kesVkey));
+    writeTextEnvelope(join(dir, "node.cert"), encodePqOperationalCert({ cert: keys.opcert, coldVkey: keys.cold.vkeyObj }));
+    writeFileSync(join(dir, "kes.seed"), hex(keys.kesSeed) + "\n", { mode: 0o600 });
+}
+
+/** TS KES seed saved by `writePqPoolKeys` (Bursa's kes.skey holds the expanded key instead). */
+export function loadPqKesSeed(path: string): Uint8Array {
+    const t = readFileSync(path, "utf8").trim();
+    if (!/^[0-9a-fA-F]{64}$/.test(t)) throw new Error("kes.seed: expected 64 hex chars");
+    return Uint8Array.from(Buffer.from(t, "hex"));
 }

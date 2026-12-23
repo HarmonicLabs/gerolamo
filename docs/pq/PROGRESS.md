@@ -91,8 +91,15 @@ Implemented `src/pq/header.ts`:
 - Failed-block dumps: orchestrator now writes `logs/failed-apply-<slot>.hex` on apply errors too (body failures were already dumped).
 - Committed test baseline after D3: see commit; `bun test ./src/db/minibf` 15 pass; `./src/pq` + consensus suites re-run.
 
+## D4 notes — pool onboarding (2026-12-23, blocked on faucet drip)
+- Pool keys + opcert generated (`~/.hermes/profiles/don-harmonic-cardano-developer/quantum-dingo/pool/`): cold FN-DSA-512, LaV-128-FS VRF (params seed from genesis `pqCrypto.vrfParamsSeed`), hashed-compact Sum6 KES (`0xF102`, `kes.seed` hex), `node.cert` `NodeOperationalCertificatePQ_EXPERIMENTAL`. **Pool id `pool19f2tlxnnxxe9rp6qqvfk8eq70rl60vn6eanaxa2xcpry2dmtxyq`** (`2a54bf9a…4645`), VRF hash `0b7f6536…61a1`.
+- `src/pool/keystorePq.ts` gained `generatePqPoolKeys` / `writePqPoolKeys` (Bursa envelopes) / `loadPqKesSeed`; `src/pool/pqOnboard.ts` builds + signs the registration tx; `scripts/quantum-dingo-onboard.ts` writes keys and, once the wallet UTxO exists in the LMDB ledger, builds `logs/qd-pool-reg.hex` (`--submit` posts to MiniBF `/api/v0/tx/submit`).
+- Wire shape copied from real community-pool reg txs on devnet (e.g. tx `691ff5f4…` slot 264133): Dijkstra tx array `[body, wits, aux(nil), valid(true)]`, outputs are **maps** `{0: addr57, 1: coin}`, witness set = 3 pairs `[vkeyObj, sigObj]` (ML-DSA-44 payment, ML-DSA-44 stake, FN-DSA-512 cold) all signing `blake2b_256(body bytes)`; certs = `[7, [0, stakeHash], 2_000_000]` (stake reg) + flat `[3, operator28, vrfHash32, pledge, cost, margin(tag30), rewardAcct(e0‖stakeHash), owners(set258), relays[]]` (pool reg, no metadata → 9 elems). Deposit 500 ADA, keyDeposit 2 ADA, minPoolCost 340 ADA, fee 1 ADA.
+- **Blocker:** the 02:49 UTC faucet drip (`08a2e1b2…e5533b`, wallet.json status `submitted`) never hit the chain: no UTxO at the wallet in LMDB at slot 458899, no tx in the block store/MiniBF; faucet lane batches stop at slot 415222. Re-drip needed from Mike (`@bakon11`, GitHub OAuth; 24 h cooldown risk on the same account/address).
+- Bonus live check: epoch 5 boundary (slot 432000) synced clean — TICKN `η0_5=15fc04c7…`, 0 errors; restart replay fix proven on real chain.
+
 ## Next action
-**D4**: pool onboarding on the synced node (wallet + 10k drip already done): pool cold/VRF/KES keys + PQ opcert, registration tx (500 ADA), 1M delegation (@bakon11; effective epoch+2). Phase P (pure-TS primitives, no WASM) and BlockProducer forging wiring after D4.
+Unblock the drip → run `bun run scripts/quantum-dingo-onboard.ts --submit` (pool reg + stake key, 500 ADA deposit); then Mike's 1M delegation click at `@bakon11` (epoch+2). Phase P (pure-TS primitives, no WASM) and BlockProducer forging wiring (D5) after D4.
 
 ## Backlog (not on the Quantum Dingo D-path; asked by Mike in Discord — do not start without go)
 - [ ] Document Gerolamo's node modes in the Gerolamo MCP docs so users can ask about them: relay-only / info-only node, normal full node, the 3 Blockfrost modes (for Blockfrost users through full Blockfrost mode), and archive node mode that can adopt full cardano-db-sync schemas.

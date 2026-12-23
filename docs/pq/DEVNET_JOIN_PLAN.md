@@ -74,7 +74,7 @@ Our codec/validator/forge only implement the non-compact form.
 2. **LaV-128-FS:** port gouroboros `internal/lav` (`src/pq/go/internal/lav`): params from 32-B seed, `publicKey`, `prove(paramSeed, keySeed, msg, coins)` (97 ms in Go — needs typed-array/bigint-free hot loop to stay fast), `verify(pk, msg, output, proof)`.
 3. **Sum6KES tree:** the tree code already exists in TS (`sum6kes.ts`); swap the Go-leaf for the TS `fnDsa512` primitive (hashed-compact variant included — the devnet uses `0xF102`).
 4. Port `src/pq/go/go.mod` references; drop the wasm build step from docs/scripts or keep `src/pq/go/` as `test-oracle/` only.
-- **Gates:** `rg` finds no `pqwasm`/`.wasm` import under `src/**` non-test (oracle test may import it); all KATs in `src/pq/__vectors__/` pass; `bun test ./src/pq --timeout 30000` green; `tsc` clean. Perf targets recorded before D5: LaV verify ≤ ~5 ms/header (Go wasm 4.1 ms), LaV prove measured (drives D5's lazy-vs-parallel choice), FN-DSA verify ≤ ~1 ms, KES sign at-period ≤ ~10 ms.
+- **Gates:** `rg` finds no `pqwasm`/`.wasm` import under `src/**` non-test (oracle test may import it); all KATs in `src/pq/__vectors__/` pass; `bun test ./src/pq --timeout 30000` green; `tsc` clean. Perf targets recorded before D5 (dingo #7792 Go numbers in brackets): LaV verify ≤ 5 ms [4.1 ms], header validation budget ≤ 15 ms [8.7-9 ms mean], LaV prove measured [97 ms] (drives D5 lazy-vs-parallel: lazy 97 ms + build + sign fits the 1 s slot; 86,400-slot epoch precompute = 2.3 h), FN-DSA verify ≤ 0.5 ms [43 µs], KES sign at-period ≤ 10 ms [0.43 ms expanded leaf; ~10 ms seed-only — optionally cache the expanded leaf per period like Dingo].
 
 ### Phase D0 — Devnet fixtures (first, no code risk)
 **Objective:** real bytes to develop against.

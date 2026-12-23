@@ -94,3 +94,31 @@ Dijkstra era from genesis, 1 s slots, 3 pools + relay, tx pump 5 tx/s, 11 scenar
   and cross-client (Bean) wire test; our 1 s slot / 200-slot epoch devnet params should mirror it.
 - Phase 8 (measurement): expect header validation ~8.8 ms (LaV 4.1 ms of it), PQ pool CPU 3.2-4.7x classical,
   storage 2-7x; plan Tachys-style no-VRF only if Leios not combined.
+
+## Update 2026-12-23 — dingo issue #7792 (full data, newer runs)
+
+Source: https://github.com/blinklabs-io/dingo/issues/7792 ("Post-quantum Dingo-only devnet prototype"), body + 3 comments (through 2026-12-21).
+Harness `internal/test/devnet/pqnet`: 3 pools + relay, Dijkstra from epoch 0, 1 s slots, 30 min, KES rotation at period 40 of 20-slot periods.
+Latest variant rows are the closest to the public devnet genesis (`kes: hashed-compact-sum6-fn-dsa-512`, `opcertReuse: true`):
+
+| | Praos PQ (Go) | Leios 2.5 MB PQ | compact KES + reuse (Leios 2.5 MB) | Tachys no-VRF, compact KES + reuse |
+|---|---|---|---|---|
+| Header size, mean | 24,757 B | 24,792 B | 22,332 B | 1,923 B |
+| Header validation, mean | 8.81 ms | 8.77 ms | 8.71 ms | 0.27 ms |
+| Forge, mean | 58.9 ms | 163 ms | 65.4 ms (sign 65.4) | 4.7 ms |
+| Block apply, mean | 8.3 ms | 46.8 ms | – | – |
+| Propagation adoption p50 (3 hosts) | 32.4 ms | 31.7 ms | – | – |
+
+Primitive bench (mean of 3 machines; PQ sign includes deriving the key from its 32-B seed):
+Ed25519 26 µs sign / 63 µs verify; ML-DSA-44 1,312 B pk / 2,420 B sig, keygen 229 µs, sign 669 µs, verify 133 µs;
+FN-DSA-512 897 B / 666 B, keygen 9.3 ms, sign 9.7 ms, **verify 43 µs**; SLH-DSA-SHA2-128s sign 964 ms;
+LaV VRF 6,148 B pk / 13,974 B proof, **prove 97 ms, verify 4.1 ms**.
+Sum6KES-FN-DSA-512: sig 2,780 B (compact 1,755 B); sign 0.43 ms and verify 46 µs **only when the active leaf key is kept expanded**;
+evolve 5.8 ms from period 0 / 225 ms from period 31; keygen 446 ms. Seed-only stateless signing pays the FN-DSA keygen per signature (~10 ms).
+
+Notes for Gerolamo:
+- Compact KES + certificate reuse (`opcertReuse`) is what the public devnet runs; both cut header size ~2.5 KB. Header validation stays ~8.7-9 ms (LaV verify dominates).
+- Forge in the 1 s slot: LaV prove 97 ms + build (~65 ms under load) + sign + self-validate fits (~200 ms), **if** the prove happens per slot (lazy). Precomputing an 86,400-slot epoch serially = 2.3 h.
+- Their "forge: sign" 61-77 ms under Leios is flagged open (one KES signature is 0.43 ms) — treat compact-KES forge sign cost as expected O(1 ms) + LaV prove.
+- Their harness epochs are 200/300 slots; the public devnet is 86,400 slots (1 day) with f = 0.05, KES period 129,600 slots (36 h).
+- Rotations: all pools reloaded rotated credentials, put the certificate on chain and forged after rotation (highest period forged 88).

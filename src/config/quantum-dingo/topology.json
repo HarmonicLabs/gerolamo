@@ -4,25 +4,17 @@
     {
       "accessPoints": [
         {
-          "address": "relay-1.quantum-dingo.uplc.dev",
-          "port": 3001
-        },
-        {
           "address": "relay-2.quantum-dingo.uplc.dev",
           "port": 3001
         }
       ],
       "advertise": false,
-      "valency": 2
+      "valency": 1
     }
   ],
   "publicRoots": [
     {
       "accessPoints": [
-        {
-          "address": "relay-1.quantum-dingo.uplc.dev",
-          "port": 3001
-        },
         {
           "address": "relay-2.quantum-dingo.uplc.dev",
           "port": 3001

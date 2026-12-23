@@ -170,15 +170,14 @@ function spoVotingAllowed(p: ProposalView, securityRelevant: boolean): boolean {
  */
 export function checkGovTx(tx: GovTxModel, pp: GovRuleParams, v: GovBlockOverlay): GovTxVerdict {
     const failures: string[] = [], reports: string[] = [];
-    const bootstrap = pp.protocolMajor === 9;
-
     // LEDGER: declared treasury, withdrawals delegated to a DRep (state before the certificates)
     // (the treasury is as exact as the balances: one store; report-only otherwise, as rules/txRules.ts — bug 273)
     if (tx.treasuryValue != null) {
         const t = v.treasury();
         if (t != null && t !== tx.treasuryValue) { const ex = v.balancesExact(); const msg = `LEDGER ConwayTreasuryValueMismatch supplied ${tx.treasuryValue} expected ${t}`; if (ex.exact) failures.push(msg); else reports.push(`${msg} (report-only: ${ex.why})`); }
     }
-    if (!bootstrap) {
+    // Conway-only (protocols 10..11): Dijkstra dropped ConwayWdrlNotDelegatedToDRep (rules/dijkstraRules.ts).
+    if (pp.protocolMajor >= 10 && pp.protocolMajor < 12) {
         const bad: string[] = [];
         for (const w of tx.withdrawals) {
             if (w.account.cred.length !== 56) continue; // script accounts are not checked

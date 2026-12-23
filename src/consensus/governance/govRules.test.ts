@@ -211,6 +211,7 @@ describe("LEDGER governance checks", () => {
         const w = { withdrawals: [{ account: { network: 0, cred: RET }, amount: 0n }] };
         expect(rules(run(tx(w)))).toEqual(["LEDGER ConwayWdrlNotDelegatedToDRep"]);
         expect(run(tx(w), pp(9))).toEqual([]);
+        expect(run(tx(w), pp(12))).toEqual([]); // Dijkstra: rule removed
         expect(run(tx(w), pp(), view({ accounts: { [RET]: { drep: { kind: "noConfidence" } } } }))).toEqual([]);
         expect(run(tx({ withdrawals: [{ account: { network: 0, cred: "01" + RET }, amount: 0n }] }))).toEqual([]); // script accounts exempt
     });

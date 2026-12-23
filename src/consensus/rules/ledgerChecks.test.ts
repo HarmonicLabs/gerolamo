@@ -205,6 +205,7 @@ describe("Conway LEDGER withdrawals and treasury (bugs 180, 182)", () => {
         const s9 = newSink(); checkWithdrawalsDelegated(s9, wd("stakeKey", KEY), 7, 9, no); expect(s9.failures).toEqual([]);
         const s10 = newSink(); checkWithdrawalsDelegated(s10, wd("stakeKey", KEY), 7, 10, no); expect(s10.failures[0]).toStartWith("ConwayWdrlNotDelegatedToDRep");
         const ok = newSink(); checkWithdrawalsDelegated(ok, wd("stakeKey", KEY), 7, 11, () => true); expect(ok.failures).toEqual([]);
+        const d8 = newSink(); checkWithdrawalsDelegated(d8, wd("stakeKey", KEY), 8, 12, no); expect(d8.failures).toEqual([]); // Dijkstra removed it
         const sc = newSink(); checkWithdrawalsDelegated(sc, wd("script", SCRIPT), 7, 11, no); expect(sc.failures).toEqual([]);
         const un = newSink(); checkWithdrawalsDelegated(un, wd("stakeKey", KEY), 7, 11, undefined); expect(un.failures).toEqual([]); expect(un.reports.length).toBe(1);
     });

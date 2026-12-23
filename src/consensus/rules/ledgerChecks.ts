@@ -485,6 +485,7 @@ export const isScriptRewardAccount = (rewardAccount: any): boolean => rewardAcco
 export function checkWithdrawalsDelegated(sink: RuleSink, body: any, era: number, protocolMajor: number | null, drepDelegated: ((typedCredHex: string) => boolean | null) | undefined): void {
     const wd = (body?.withdrawals?.map ?? []) as any[];
     if (era < 7 || !wd.length) return;
+    if (era >= 8) return; // Dijkstra removed the requirement (rules/dijkstraRules.ts)
     if (protocolMajor != null && protocolMajor < 10) return;
     const missing: string[] = [];
     for (const w of wd) {

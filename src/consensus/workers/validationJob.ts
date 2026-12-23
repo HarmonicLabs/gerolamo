@@ -9,6 +9,7 @@ import { blake2b_224, blake2b_256 } from "@harmoniclabs/crypto";
 import { blockFetchHeaderIdentity, headerParser } from "../blockHeaderParser";
 import { decodePqBlockView } from "../pqBlock";
 import { pqConfigFromGenesis, setPqGate } from "../../pq/config";
+import { introKeyOfPqBody, opcertReuseKey } from "../../pq/opcertReuse";
 import { verifyBlockBodyHash } from "../bodyHash";
 import { verifyByronBlockSignature, type ByronBlockSignatureCheck } from "../byron/ByronCrypto";
 import { validateHeader } from "../BlockHeaderValidator";
@@ -64,6 +65,11 @@ export interface HeaderValidationJob {
      * the caller re-validates the VRF and the leader rule once the nonce is known.
      */
     deferVrfWithoutNonce?: boolean;
+    /**
+     * PQ opcert-reuse networks: introduction keys (`poolHash|hotVkey|counter|kesPeriod`)
+     * known to an ancestor — the reuse-form headers (empty auth) validate against this set.
+     */
+    pqIntroduced?: string[];
 }
 
 export interface HeaderValidationConfig {
@@ -72,6 +78,8 @@ export interface HeaderValidationConfig {
     network?: string;
     /** Set for a network other than mainnet/preprod/preview (genesis-derived; see consensus/hfc). */
     epochGeometry?: EpochGeometry;
+    /** Dijkstra headers parse only with ExperimentalHardForksEnabled (bug 421); the main thread passes its own switch. */
+    experimentalHardForksEnabled?: boolean;
 }
 
 export interface HeaderValidationResult {
@@ -87,6 +95,8 @@ export interface HeaderValidationResult {
     rawHeader: Uint8Array;
     /** VRF proofs not checked (no nonce yet, `deferVrfWithoutNonce`); the leader rule is pending too. */
     vrfDeferred?: boolean;
+    /** PQ compact introduction header accepted: the reuse-certificate key (`poolHash|hotVkey|counter|kesPeriod`). */
+    pqIntro?: string;
     /** Byron main blocks, when `byronProtocolMagic` was given. */
     byron?: ByronBlockSignatureCheck;
     /** Shelley+ headers: what the main-thread leader rules need (hex / bytes). */
@@ -188,7 +198,13 @@ export async function runHeaderValidationJob(job: HeaderValidationJob): Promise<
     let ok = false;
     let reason: string | undefined;
     try {
-        ok = await validateHeader(parsed.multiEraHeader, nonce, job.config, vrfDeferred ? { skipVrf: true } : undefined);
+        const opts: Parameters<typeof validateHeader>[3] = {};
+        if (vrfDeferred) opts.skipVrf = true;
+        if (job.pqIntroduced && job.pqIntroduced.length > 0) {
+            const known = new Set(job.pqIntroduced);
+            opts.opcertReuseKnown = (q) => known.has(opcertReuseKey(q));
+        }
+        ok = await validateHeader(parsed.multiEraHeader, nonce, job.config, Object.keys(opts).length > 0 ? opts : undefined);
         if (!ok) reason = "header validation failed";
     } catch (err) {
         ok = false;
@@ -207,7 +223,13 @@ export async function runHeaderValidationJob(job: HeaderValidationJob): Promise<
         }
     }
     const shelley = ok && !parsed.isByron ? shelleyFacts(parsed.era, parsed.multiEraHeader) : undefined;
-    return { ...summarize(parsed), ok, reason, ...(vrfDeferred ? { vrfDeferred } : {}), ...(byron ? { byron } : {}), ...(shelley ? { shelley } : {}) };
+    // PQ compact introduction header: hand its key back so the main thread records it for reuse lookups.
+    let pqIntro: string | undefined;
+    if (ok) {
+        const hh: any = parsed.multiEraHeader?.header;
+        if (hh && hh.__pq === true) pqIntro = introKeyOfPqBody(hh.body) ?? undefined;
+    }
+    return { ...summarize(parsed), ok, reason, ...(vrfDeferred ? { vrfDeferred } : {}), ...(byron ? { byron } : {}), ...(shelley ? { shelley } : {}), ...(pqIntro ? { pqIntro } : {}) };
 }
 
 // ───────────────────────── fetched-range verification ─────────────────────────

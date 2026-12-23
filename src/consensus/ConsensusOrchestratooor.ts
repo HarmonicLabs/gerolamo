@@ -31,7 +31,7 @@ import {
 } from "@harmoniclabs/ouroboros-miniprotocols-ts";
 import { prettyBlockValidationLog } from "../tui";
 import { getEpochNetwork, calculatePreProdCardanoEpoch, customEpochGeometry, epochForSlot, epochLengthSlots, setCustomEpochGeometry, slotToUnixTime } from "../utils/epochFromSlotCalculations";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { blockFrostFetchEra } from "../utils/blockFrostFetchEra";
 import { fromHex, toHex } from "@harmoniclabs/uint8array-utils";
 import { blake2b_256 } from "@harmoniclabs/crypto";
@@ -102,6 +102,10 @@ import { pruneLedgerJournal, setApplyBlock, withJournalingOff } from "../db/ledg
 import { blake2b_224 } from "@harmoniclabs/crypto";
 import { assertBlockRangeMatches } from "./blockRange";
 import { splitEraBlock } from "./bodyHash";
+import { introCertFromRollForward } from "../pq/opcertReuse";
+import { pqGate } from "../pq/config";
+import { experimentalHardForksEnabled } from "./hfc/experimental";
+import { insertPqOpcertIntro, selectPqOpcertIntros } from "../db/pqOpcertIntro";
 import { clampMaxRangeBlocks, rangeSizeFor } from "./rangeSizing";
 import { ByronObftState } from "./byron/ByronOBFT";
 import { ByronLedgerDriver, type ByronEraEnd, type ByronStep } from "./byron/ByronLedgerDriver";
@@ -315,6 +319,19 @@ export class ConsensusOrchestrator {
     private lastRangeEnd = 0;
     /** Header identity computed while verifying a fetched range, reused by the applier (decode once). */
     private readonly verifiedIdentities = new WeakMap<BlockFetchBlock, ReturnType<typeof headerIdentityOfBlock>>();
+    /** PQ opcert-reuse introduction keys verified on chain (persisted; `opcertReuseKnown` lookup). */
+    private pqOpcertIntros = new Set<string>();
+    private pqOpcertIntrosLoaded = false;
+    private async ensurePqOpcertIntros(): Promise<void> {
+        if (this.pqOpcertIntrosLoaded) return;
+        this.pqOpcertIntrosLoaded = true;
+        try { for (const k of await selectPqOpcertIntros()) this.pqOpcertIntros.add(k); } catch { /* table not created yet */ }
+    }
+    private recordPqIntro(r: { pqIntro?: string }): void {
+        if (!r.pqIntro || this.pqOpcertIntros.has(r.pqIntro)) return;
+        this.pqOpcertIntros.add(r.pqIntro);
+        void insertPqOpcertIntro(r.pqIntro).catch((err) => logger.warn(`pq opcert intro persist failed: ${err?.message ?? err}`));
+    }
     /** Witness verdicts per fetched block, started when the range arrives so the apply loop never waits on the pool per block. */
     private readonly preWitness = new WeakMap<BlockFetchBlock, Promise<BlockWitnessResult>>();
 
@@ -708,6 +725,7 @@ export class ConsensusOrchestrator {
             const headers = this.deferredVrf.get(epoch);
             if (!headers || headers.size === 0) { this.deferredVrf.delete(epoch); return; }
             const t0 = performance.now();
+            if (pqGate().enabled) await this.ensurePqOpcertIntros();
             let eta0 = await this.getEpochNonce(epoch);
             while (!eta0 && !this.stopping && performance.now() - t0 < ConsensusOrchestrator.NONCE_HOLD_MAX_MS) {
                 await new Promise<void>((r) => setTimeout(r, 250));
@@ -727,7 +745,8 @@ export class ConsensusOrchestrator {
                     rollForward: h.item.rollForwardCborBytes,
                     nonceHex: "",
                     noncesByEpoch: { [String(epoch)]: eta0! },
-                    config: { networkMagic: this.config.networkMagic, shelleyGenesisFile: this.config.shelleyGenesisFile, network: getEpochNetwork(), ...(customEpochGeometry() ? { epochGeometry: customEpochGeometry()! } : {}) },
+                    ...(pqGate().enabled ? { pqIntroduced: [...this.pqOpcertIntros] } : {}),
+                    config: { networkMagic: this.config.networkMagic, shelleyGenesisFile: this.config.shelleyGenesisFile, network: getEpochNetwork(), experimentalHardForksEnabled: experimentalHardForksEnabled(), ...(customEpochGeometry() ? { epochGeometry: customEpochGeometry()! } : {}) },
                 })));
                 for (let j = 0; j < results.length; j++) {
                     const r = results[j]!, [hash, h] = chunk[j]!;
@@ -747,6 +766,7 @@ export class ConsensusOrchestrator {
                         else logger.error(`${msg} (peer ${h.peerKey} already gone)`);
                         continue;
                     }
+                    this.recordPqIntro(r);
                     const pending = this.pendingHeaders.get(hash);
                     if (pending) { pending.nonce = eta0!; pending.vrfDeferred = false; }
                     this.chainSel?.vrfVerified(hash);
@@ -1828,6 +1848,16 @@ export class ConsensusOrchestrator {
             }
             this.profile.add("hdr.nonce", performance.now() - tNonce);
 
+            // PQ opcert-reuse: reuse headers validate against the introductions known to us
+            // (persisted DB history + any introduction carried earlier in this batch).
+            const pqIntrosKnown: string[] = [];
+            if (pqGate().enabled) {
+                await this.ensurePqOpcertIntros();
+                const set = new Set(this.pqOpcertIntros);
+                for (const item of items) { const k = introCertFromRollForward(item.rollForwardCborBytes); if (k) set.add(k); }
+                pqIntrosKnown.push(...set);
+            }
+
             // 3) parse + era validation (KES/VRF/op-cert or Byron structural) — worker pool
             const pool = this.pool;
             if (!pool) return; // shutting down
@@ -1839,6 +1869,7 @@ export class ConsensusOrchestrator {
                     nonceHex: "",
                     noncesByEpoch,
                     deferVrfWithoutNonce: deferEpochs.size > 0,
+                    ...(pqIntrosKnown.length > 0 ? { pqIntroduced: pqIntrosKnown } : {}),
                     // Byron block signatures verify on the workers when OBFT is configured;
                     // Byron protocolMagic equals the network magic on every Cardano network.
                     byronProtocolMagic: this.config.byronGenesisFile ? Number(this.config.networkMagic) : undefined,
@@ -1846,6 +1877,7 @@ export class ConsensusOrchestrator {
                         networkMagic: this.config.networkMagic,
                         shelleyGenesisFile: this.config.shelleyGenesisFile,
                         network: getEpochNetwork(), // workers pin their slot→epoch geometry to this
+                        experimentalHardForksEnabled: experimentalHardForksEnabled(),
                         ...(customEpochGeometry() ? { epochGeometry: customEpochGeometry()! } : {}),
                     },
                 })),
@@ -1862,6 +1894,7 @@ export class ConsensusOrchestrator {
                 }
                 // a deferred header's counter is authenticated already (opcert verified): record it for the
                 // headers built on it, whose counter rule reads the state as of their parent (bug 276)
+                this.recordPqIntro(r);
                 if (r.shelley && checker && r.vrfDeferred) checker.noteHeader(r.hashHex, r.prevHashHex, r.shelley.issuerHash, r.shelley.opcertCounter, BigInt(r.slot));
                 if (r.shelley && checker && !r.vrfDeferred) {
                     const v = await this.leaderCheck(r, checker);
@@ -2783,7 +2816,7 @@ export class ConsensusOrchestrator {
                     const tP = performance.now();
                     try { parsed = (await blockParser(msg)) ?? null; } catch { /* the apply loop reports and dumps it */ }
                     this.profile.add("blk.rules.prep.parse", performance.now() - tP);
-                    if (!parsed || !(parsed instanceof MultiEraBlock)) { this.profile.add("rules.skip.parse", 1); this.rulesAheadNever.add(msg); break; }
+                    if (!parsed || !(parsed instanceof MultiEraBlock) && (parsed as any).__pqBlockView !== true) { this.profile.add("rules.skip.parse", 1); this.rulesAheadNever.add(msg); break; }
                     next = parsed;
                     this.parsedAheadMap.set(msg, next);
                 }
@@ -3140,7 +3173,7 @@ export class ConsensusOrchestrator {
                     throw new BlockDecodeFailure(pt.slot, pt.hash, err instanceof Error ? err.message : String(err));
                 }
             }
-            if (!multiEraBlock || !(multiEraBlock instanceof MultiEraBlock)) {
+            if (!multiEraBlock || !(multiEraBlock instanceof MultiEraBlock) && (multiEraBlock as any).__pqBlockView !== true) {
                 this.dumpFailedBlock(blockMessage.blockData, pt.slot, "decode");
                 throw new BlockDecodeFailure(pt.slot, pt.hash, "parser returned no block");
             }
@@ -3268,12 +3301,18 @@ export class ConsensusOrchestrator {
             const knownInputs = this.spentRowsAheadMap.get(blockMessage);
             this.spentRowsAheadMap.delete(blockMessage);
             await setApplyBlock(sql as any, blockHeaderHash); // journal this block's state writes
-            await this.profile.timeAsync("blk.apply", () => applyBlock(multiEraBlock.block as MultiEraBlock["block"], blockSlot, blockHeaderHash, undefined, blockNo, {
-                epoch: blockEpoch,
-                era: multiEraBlock.era,
-                knownInputs,
-                govActionLifetime: epochParams?.raw?.gov_action_lifetime != null ? Number(epochParams.raw.gov_action_lifetime) : undefined,
-            }));
+            try {
+                await this.profile.timeAsync("blk.apply", () => applyBlock(multiEraBlock.block as MultiEraBlock["block"], blockSlot, blockHeaderHash, undefined, blockNo, {
+                    epoch: blockEpoch,
+                    era: multiEraBlock.era,
+                    knownInputs,
+                    govActionLifetime: epochParams?.raw?.gov_action_lifetime != null ? Number(epochParams.raw.gov_action_lifetime) : undefined,
+                }));
+            } catch (err) {
+                // keep the offending block for offline repro (decode/apply bugs on new networks)
+                try { writeFileSync(`logs/failed-apply-${blockSlot}.hex`, toHex(blockMessage.blockData)); } catch { /* best effort */ }
+                throw err;
+            }
             // Blockfrost block-level indexes (bug 500): bytes to the explorer worker, decoded there.
             await indexBlock(blockMessage.blockData, { hash: blockHeaderHash, slot: Number(blockSlot), height: blockNo });
             if (byronLedger && byronStep) {

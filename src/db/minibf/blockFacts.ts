@@ -413,6 +413,27 @@ export function blockFacts(entry: Uint8Array): BlockFacts {
     }
     const hdr = items(entry, block[0]!);
     const hb = items(entry, hdr[0]!);
+    if (era === 8) {
+        // Dijkstra block_body = [transactions, leios_cert, peras_cert]; each transaction is
+        // [body, wits, aux, is_valid] (aux before the flag). Compact PQ headers carry the pool
+        // key hash (28 bytes) as the issuer, not a signing key.
+        const f: BlockFacts = { era: 8, blockNo: numAt(entry, hb[0]!), slot: numAt(entry, hb[1]!), prevHash: isNull(entry, hb[2]!) ? null : hex(bytesAt(entry, hb[2]!)), issuerVkey: null, leader: null, vrfVkey: hex(bytesAt(entry, hb[4]!)), opCertHotVkey: null, opCertCounter: null, size: entry.length, txs: [] };
+        const issuer = bytesAt(entry, hb[3]!);
+        f.issuerVkey = hex(issuer);
+        f.leader = issuer.length === 28 ? hex(issuer) : hex(blake2b_224(issuer));
+        const oc = items(entry, hb[8]!);
+        f.opCertHotVkey = hex(bytesAt(entry, oc[0]!));
+        f.opCertCounter = numAt(entry, oc[1]!);
+        const bb = items(entry, block[1]!);
+        const txs = bb.length > 0 ? items(entry, bb[0]!) : [];
+        txs.forEach((tq, i) => {
+            const tx = items(entry, tq);
+            const aux = tx.length >= 4 && !isNull(entry, tx[2]!) ? slice(entry, tx[2]!) : null;
+            const valid = tx.length >= 4 ? entry[tx[3]!] !== 0xf4 : true;
+            f.txs.push(shelleyTxFacts(i, slice(entry, tx[0]!), slice(entry, tx[1]!), aux, valid, era));
+        });
+        return f;
+    }
     out.blockNo = numAt(entry, hb[0]!);
     out.slot = numAt(entry, hb[1]!);
     out.prevHash = isNull(entry, hb[2]!) ? null : hex(bytesAt(entry, hb[2]!));

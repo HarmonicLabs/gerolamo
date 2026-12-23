@@ -31,3 +31,11 @@ Fixtures (committed): `src/pq/__vectors__/quantum-dingo/headers.json` (13 header
    only intro headers (first block of a pool, after opcert rotation) carry `[[coldVkeyObj, coldSigObj]]`.
 3. `Authorize` path: issuer in header = 28-byte pool hash already — `shelleyFacts` must not re-hash it (D2).
 4. KES signature is the hashed-compact (0xF102) object — 1759 B matches `object header 4 + 1755` (666-byte FN-DSA sig + 897-byte leaf vkey + 6×32-byte path).
+
+## D3 — live sync results (2026-12-23)
+
+- Config bundle `src/config/quantum-dingo/`; sync from genesis reached relay tip exactly: blockNo 19761, slot 422489, hash `965df957df6427ee…` (relay-1 probe identical).
+- `ledgerSqlWrites: false` (lmdb-only): default `true` made `deleteBlockSpends` check the SQLite `utxo` shadow, which never holds the 71 genesis `initialFunds` UTxOs on this network → block 642 (slot 15814, tx `26f9d0d0…` spending genesis `fa8e7398…:0`) tripped strict apply.
+- FN-DSA-512 vkey witnesses (0xF001, 901-B pk / 670-B sig) appear in real txs next to ML-DSA-44 ones; accepted via wasm until Phase P.
+- PQ epoch nonce is the standard Praos value on the 128-byte LaV output: `blake2b_256(blake2b_256("N" ‖ output))`, candidate frozen 4k/f (Dijkstra protver 12 = Conway+); verified against real epoch-1 headers.
+- MiniBF decode of PQ blocks needed era-8 layout: `block_body = [transactions, leios, peras]`, tx = `[body, wits, aux, is_valid]`, compact issuer (28 B) = pool hash.

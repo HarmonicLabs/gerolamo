@@ -1,0 +1,51 @@
+{
+  "network": "testnet",
+  "networkMagic": 165,
+  "role": "relay",
+  "byronGenesisFile": "./src/config/quantum-dingo/byron-genesis.json",
+  "shelleyGenesisFile": "./src/config/quantum-dingo/shelley-genesis.json",
+  "alonzoGenesisFile": "./src/config/quantum-dingo/alonzo-genesis.json",
+  "conwayGenesisFile": "./src/config/quantum-dingo/conway-genesis.json",
+  "cardanoNodeConfigFile": "./src/config/quantum-dingo/node-config.json",
+  "byronGenesisHash": "47c1fe107b7381b52500654c3755cd0143855ac2b0ad1d5e46eb89635a51af2a",
+  "shelleyGenesisHash": "d69415addecb53226d4d27cd0d205b069dfc0cefafe6206dc0fc6776fc157947",
+  "alonzoGenesisHash": "5b03f5cbf272f2c36a5fbf070168f1aec5af1b2dc1ac09e1819c43d1b56cbdfb",
+  "conwayGenesisHash": "69521fa3561ea74272c8644e957f82487c000ea1c90e6dfa66763dbb5143be8e",
+  "topologyFile": "./src/config/quantum-dingo/topology.json",
+  "syncFromTip": false,
+  "syncFromGenesis": true,
+  "ledgerStore": "lmdb",
+  "logLevel": "info",
+  "dbPath": "./.live/qd-relay/relay.db",
+  "port": 3040,
+  "unixSocket": false,
+  "n2c": {
+    "enabled": true,
+    "socketPath": "./.live/qd-relay/node.socket"
+  },
+  "n2n": {
+    "enabled": true,
+    "host": "0.0.0.0",
+    "port": 3011,
+    "maxConnections": 64,
+    "maxRangeBlocks": 256,
+    "handshakeTimeoutMs": 10000,
+    "idleTimeoutMs": 120000
+  },
+  "logs": {
+    "logToFile": false,
+    "logToConsole": true,
+    "logDirectory": "./.live/qd-relay/logs"
+  },
+  "tuiEnabled": false,
+  "snapshot": {
+    "enable": false,
+    "source": "blockfrost"
+  },
+  "peerGovernor": {
+    "enabled": false
+  },
+  "ExperimentalHardForksEnabled": true,
+  "experimentalHardForksEnabled": true,
+  "ledgerSqlWrites": false
+}

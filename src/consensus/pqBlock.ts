@@ -31,6 +31,8 @@ export interface PqBlockHeaderView {
 }
 
 export interface PqBlockView {
+    /** marker for the orchestrator (ledger-ts `instanceof MultiEraBlock` does not hold for this view). */
+    readonly __pqBlockView: true;
     readonly era: 8;
     readonly block: {
         readonly header: PqBlockHeaderView;
@@ -134,6 +136,7 @@ export function decodePqBlockView(blockData: Uint8Array, cfg?: Pick<PQConfig, "k
     const perasCertificate = isNil(bodyLazy.array[2]!) ? null : new Uint8Array(bodyLazy.array[2]!);
 
     return {
+        __pqBlockView: true,
         era: 8,
         block: {
             header,

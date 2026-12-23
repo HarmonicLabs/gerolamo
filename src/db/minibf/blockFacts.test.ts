@@ -12,6 +12,8 @@ import type { ResolvedUtxo } from "../../consensus/rules/resolvedUtxo";
 import { hex } from "./cborWalk";
 
 const FIX = join(import.meta.dir, "../../consensus/__fixtures__");
+const PQ_VEC = join(import.meta.dir, "../../pq/__vectors__/quantum-dingo/blocks.json");
+
 const blockFiles = readdirSync(FIX).filter((f) => f.endsWith(".hex") && f.includes("-block-"));
 
 describe("blockFacts on real preview / preprod blocks", () => {
@@ -80,4 +82,18 @@ describe("redeemer script hashes (Blockfrost script_hash) agree with the phase-2
             void hex;
         });
     }
+});
+describe("blockFacts on a PQ Dijkstra block", () => {
+    test("compact header: blockNo/slot/leader from the 28-byte issuer, opcert fields, [transactions, leios, peras] body", () => {
+        const j = JSON.parse(readFileSync(PQ_VEC, "utf8"));
+        const f = blockFacts(Uint8Array.from(Buffer.from(j.blocks[0].blockHex, "hex")));
+        expect(f.era).toBe(8);
+        expect(f.blockNo).toBe(0);
+        expect(f.slot).toBe(983);
+        expect(f.leader).toMatch(/^[0-9a-f]{56}$/);
+        expect(f.leader).toBe(f.issuerVkey); // compact header: issuer IS the pool hash
+        expect(f.opCertHotVkey).toMatch(/^[0-9a-f]{64}$/);
+        expect(f.opCertCounter).toBe(0);
+        expect(f.txs).toEqual([]);
+    });
 });

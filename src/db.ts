@@ -16,7 +16,7 @@ import { stabilityWindowSlots } from "./utils/epochFromSlotCalculations";
 import { ensurePParamsTables, recordUpdateProposal } from "./consensus/pparams";
 import { primaryBlockStore } from "./storage/nodeBlockStore";
 import * as blockReads from "./storage/blockReads";
-import { ledgerGov, ledgerGovDirect, ledgerGovReads, ledgerStake, ledgerStakeReads, ledgerUtxoDel, ledgerUtxoPut, ledgerUtxoReads, sqlLedgerWrites } from "./ledger/nodeLedgerStore";
+import { ledgerGov, ledgerGovDirect, ledgerGovReads, ledgerStake, ledgerStakeReads, ledgerStoreMode, ledgerUtxoDel, ledgerUtxoPut, ledgerUtxoReads, sqlLedgerWrites } from "./ledger/nodeLedgerStore";
 import { scanTxBody } from "./ledger/certScan";
 import { clearRawPoolParams, noteRawPoolParams } from "./ledger/stakeStore";
 import { ensureGovernanceTables, recordCommitteeHot, recordCommitteeResign, recordDRepActivity, recordDRepRegistration, recordDRepUnregistration, recordProposals, recordStakeDeregistration, recordVoteDelegation, recordVotes } from "./consensus/governance/state";
@@ -2210,6 +2210,7 @@ export async function deleteBlockSpends(db: SqlClient, spends: BlockSpends): Pro
         for (const r of rows) returned.add(String(r[0]));
     }
     if (strictUtxoApply && returned.size !== spends.expected) {
+        logger.warn(`deleteBlockSpends mismatch: refs=${JSON.stringify(spends.refs.slice(0, 4))} expected=${spends.expected} returned=${returned.size} goneInStore=${goneInStore.length} sqlWrites=${sqlLedgerWrites()} storeMode=${ledgerStoreMode()}`);
         const missing = spends.refs.filter((r) => !returned.has(r));
         const byTx = new Map<string, number>();
         for (const r of missing) { const tx = spends.txOfRef.get(r) ?? "?"; byTx.set(tx, (byTx.get(tx) ?? 0) + 1); }

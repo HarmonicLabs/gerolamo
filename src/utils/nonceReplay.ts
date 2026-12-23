@@ -6,7 +6,9 @@
  * and by scripts/verify-nonces.ts to check whole epochs against a reference.
  */
 import { MultiEraBlock } from "@harmoniclabs/cardano-ledger-ts";
+import { Cbor, CborUInt } from "@harmoniclabs/cbor";
 import { toHex } from "@harmoniclabs/uint8array-utils";
+import { decodePqHeaderBody } from "../pq/header";
 import { NonceEvolver, type TicknResult } from "./nonceEvolver";
 import { getFirstSlotOfEpoch, epochForSlot } from "./epochFromSlotCalculations";
 
@@ -30,7 +32,23 @@ export function nonceFactsOf(row: StoredHeaderRow): { slot: bigint; bnonce: Uint
         const prevBytes: Uint8Array | null = prev == null ? null : prev instanceof Uint8Array ? prev : typeof prev.toBuffer === "function" ? prev.toBuffer() : Buffer.from(String(prev), "hex");
         return { slot: BigInt(body?.slot ?? row.slot), bnonce, prevHash: prevBytes };
     } catch {
-        return null;
+        // PQ Dijkstra headers reject in ledger-ts (PQ objects are variable-length); take the
+        // body fields from the raw slice: [era, [ [header_body, kes_sig], block_body ]].
+        try {
+            const outer = Cbor.parseLazy(row.block_data) as any;
+            if (outer.array.length !== 2) return null;
+            const era = Cbor.parse(outer.array[0]);
+            if (!(era instanceof CborUInt) || era.num !== 8n) return null;
+            const inner = Cbor.parseLazy(outer.array[1]) as any;
+            if (inner.array.length !== 2) return null;
+            const hdr = Cbor.parseLazy(inner.array[0]) as any;
+            const body = decodePqHeaderBody(Cbor.parse(hdr.array[0]));
+            const bnonce = NonceEvolver.extractBlockNonce({ body });
+            if (!bnonce) return null;
+            return { slot: body.slot, bnonce, prevHash: body.prevHash ? new Uint8Array(body.prevHash) : null };
+        } catch {
+            return null;
+        }
     }
 }
 

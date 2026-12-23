@@ -2,17 +2,14 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Cbor, CborArray, CborBytes, CborTag, CborUInt } from "@harmoniclabs/cbor";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { headerParser, isPqParsedHeader } from "./blockHeaderParser";
+import { blockFetchHeaderIdentity, headerParser, isPqParsedHeader, localRollForwardMessage } from "./blockHeaderParser";
 import { validateHeader } from "./BlockHeaderValidator";
 import { CLASSICAL_PQ_CONFIG, setPqGate, type PQConfig } from "../pq/config";
 import { setExperimentalHardForks } from "./hfc/experimental";
-import { praosVrfInput } from "./vrfInputs";
-import { LOCAL_ALG_ID, OBJ_KIND } from "../pq/alg";
-import { encodeObject } from "../pq/object";
-import { pqGenerateColdKey, pqKesSignObject, pqSignOpcert } from "../pq/opcert";
-import { lav128fs } from "../pq/schemes/lav";
+import { LOCAL_ALG_ID } from "../pq/alg";
+import { pqGenerateColdKey, pqSignOpcert } from "../pq/opcert";
 import { sum6KesFndsa512 } from "../pq/schemes/sum6kes";
-import { decodePqHeaderBody, encodePqHeader, encodePqHeaderBody } from "../pq/header";
+import { forgePqBlock } from "../pool/forgePq";
 
 const fill = (b: number, n = 32) => new Uint8Array(n).fill(b);
 
@@ -35,49 +32,23 @@ const PQ_CONFIG: PQConfig = {
     opcertReuse: false,
 };
 
-function buildHeader(): { headerBytes: Uint8Array } {
+describe("headerParser + validateHeader + forgePqBlock: PQ Dijkstra header", () => {
+    const genesisPath = join(tmpdir(), `pq-genesis-${process.pid}.json`);
     const cold = pqGenerateColdKey(COLD_SEED);
-    const kesRoot = sum6KesFndsa512.publicKey(KES_SEED);
-    const opcert = pqSignOpcert(kesRoot, 0n, OP_CERT_PERIOD, cold);
-    const vrfPk = lav128fs.publicKey(VRF_SEED, VRF_KEY_SEED);
-    const vrfProof = lav128fs.prove(VRF_SEED, VRF_KEY_SEED, praosVrfInput(SLOT, NONCE));
-    const bodyBytes = encodePqHeaderBody({
+    const opcert = pqSignOpcert(sum6KesFndsa512.publicKey(KES_SEED), 0n, OP_CERT_PERIOD, cold);
+    const forged = forgePqBlock({
         blockNumber: 10n,
         slot: SLOT,
         prevHash: fill(0xaa),
-        issuerPubKey: cold.vkeyObj,
-        vrfPubKey: encodeObject(LOCAL_ALG_ID.LAV_128_FS, OBJ_KIND.PUBLIC_KEY, vrfPk),
-        vrfResult: {
-            proofHash: vrfProof.output,
-            proof: encodeObject(LOCAL_ALG_ID.LAV_128_FS, OBJ_KIND.VRF_PROOF, vrfProof.proof),
-        },
-        blockBodySize: 0,
-        blockBodyHash: fill(0xbb),
-        opCert: {
-            kesPubKey: opcert.kesVkey,
-            sequenceNumber: opcert.counter,
-            kesPeriod: opcert.kesPeriod,
-            signature: opcert.signatureObj,
-        },
+        nonce: NONCE,
+        cfg: PQ_CONFIG,
+        vrfKeySeed: VRF_KEY_SEED,
+        kesSeed: KES_SEED,
+        opcert,
         protocolVersion: { major: 12, minor: 0 },
-        leiosCertified: false,
-        ebAnnouncement: null,
+        slotsPerKESPeriod: SLOTS_PER_KES_PERIOD,
     });
-    const body = decodePqHeaderBody(Cbor.parse(bodyBytes));
-    const kesSignature = pqKesSignObject({ kesAlgId: LOCAL_ALG_ID.SUM6KES_FN_DSA_512 }, KES_SEED, 0, bodyBytes);
-    return { headerBytes: encodePqHeader({ body, kesSignature }) };
-}
-
-/** ChainSync MsgRollForward carrying a Dijkstra header (HFC index 7, ledger era 8). */
-const rollForward = (headerBytes: Uint8Array) => Cbor.encode(new CborArray([
-    new CborUInt(2),
-    new CborArray([new CborUInt(7), new CborTag(24, new CborBytes(headerBytes))]),
-    new CborArray([new CborArray([new CborUInt(3), new CborBytes(new Uint8Array(32))]), new CborUInt(1)]),
-]));
-
-describe("headerParser + validateHeader: PQ Dijkstra header", () => {
-    const genesisPath = join(tmpdir(), `pq-genesis-${process.pid}.json`);
-    const { headerBytes } = buildHeader();
+    const local = localRollForwardMessage(forged.blockFetchBytes);
 
     beforeAll(async () => {
         await Bun.write(genesisPath, JSON.stringify({
@@ -95,8 +66,13 @@ describe("headerParser + validateHeader: PQ Dijkstra header", () => {
         setExperimentalHardForks(false);
     });
 
-    test("parses a PQ Dijkstra header in PQ mode", async () => {
-        const parsed = (await headerParser(rollForward(headerBytes)))!;
+    test("a forged PQ block's roll-forward parses in PQ mode", async () => {
+        expect(local.era).toBe(8);
+        expect(local.slot).toBe(SLOT);
+        expect(local.hashHex).toBe(Buffer.from(forged.headerHash).toString("hex"));
+        expect(Buffer.from(blockFetchHeaderIdentity(forged.blockFetchBytes).hash).toString("hex")).toBe(local.hashHex);
+
+        const parsed = (await headerParser(local.bytes))!;
         expect(parsed).not.toBeNull();
         expect(parsed.era).toBe(8);
         expect(parsed.slot).toBe(SLOT);
@@ -105,7 +81,7 @@ describe("headerParser + validateHeader: PQ Dijkstra header", () => {
     });
 
     test("validateHeader verifies LaV VRF, FN-DSA opcert and KES object", async () => {
-        const parsed = (await headerParser(rollForward(headerBytes)))!;
+        const parsed = (await headerParser(local.bytes))!;
         const config = { shelleyGenesisFile: genesisPath };
         expect(await validateHeader(parsed.multiEraHeader, NONCE, config)).toBe(true);
         // wrong epoch nonce -> VRF fails
@@ -115,8 +91,12 @@ describe("headerParser + validateHeader: PQ Dijkstra header", () => {
     });
 
     test("a classical (non-PQ) Dijkstra header is not accepted on a PQ network", async () => {
-        // gate on but the parser sees a header whose body is not a PQ body -> parse throws
         const notPq = Cbor.encode(new CborArray([new CborUInt(1), new CborUInt(1)]));
-        await expect(headerParser(rollForward(notPq))).rejects.toThrow();
+        const rf = Cbor.encode(new CborArray([
+            new CborUInt(2),
+            new CborArray([new CborUInt(7), new CborTag(24, new CborBytes(notPq))]),
+            new CborArray([new CborArray([new CborUInt(3), new CborBytes(new Uint8Array(32))]), new CborUInt(1)]),
+        ]));
+        await expect(headerParser(rf)).rejects.toThrow();
     });
 });

@@ -222,7 +222,7 @@ function poolParamsAt(b: Uint8Array, f: number[], o: number): PoolParamsFact {
         rewardAccount: bytesAt(b, f[o + 5]!),
         owners: setItems(b, f[o + 6]!).map((q) => hex(bytesAt(b, q))),
         relays: items(b, f[o + 7]!).map((q) => relayAt(b, q)),
-        metadata: anchorAt(b, f[o + 8]!),
+        metadata: f[o + 8] != null ? anchorAt(b, f[o + 8]!) : null,
     };
 }
 
@@ -458,8 +458,10 @@ export function blockFacts(entry: Uint8Array): BlockFacts {
 /** Facts of a whole transaction as submitted (`[body, witnesses, is_valid?, auxiliary_data]`). */
 export function txFactsOfCbor(tx: Uint8Array, era = 7): TxFact {
     const f = items(tx, 0);
-    const valid = f.length >= 4 ? tx[f[2]!] !== 0xf4 : true;
-    const auxPos = f.length >= 4 ? f[3]! : f[2];
+    // Dijkstra tx = [body, wits, aux, is_valid] (aux before the flag); earlier eras put the flag at 2.
+    const dijkstra = f.length >= 4 && tx[f[2]!] !== 0xf5 && tx[f[2]!] !== 0xf4;
+    const valid = f.length >= 4 ? tx[f[dijkstra ? 3 : 2]!] !== 0xf4 : true;
+    const auxPos = f.length >= 4 ? f[dijkstra ? 2 : 3]! : f[2];
     const aux = auxPos != null && !isNull(tx, auxPos) ? slice(tx, auxPos) : null;
     return shelleyTxFacts(0, slice(tx, f[0]!), slice(tx, f[1]!), aux, valid, era);
 }

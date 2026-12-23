@@ -59,7 +59,10 @@ export function pqPoolIds(pool: PqPoolRegistrationArgs["pool"], wallet: PqWallet
 }
 
 export interface PqPoolRegistrationTx {
+    /** Block-form transaction (`[body, wits, aux, is_valid]`). */
     readonly txBytes: Uint8Array;
+    /** Submit/mempool form (`[body, wits, aux]`, Dijkstra `mempool_transaction`). */
+    readonly mempoolBytes: Uint8Array;
     readonly txId: Uint8Array;
     readonly bodyBytes: Uint8Array;
     readonly bodyHash: Uint8Array;
@@ -93,6 +96,7 @@ export function buildPqPoolRegistrationTx(args: PqPoolRegistrationArgs): PqPoolR
         new CborBytes(stakeAddressBytes(0, ids.stakeHash)),
         setOf([new CborBytes(ids.stakeHash)]),
         new CborArray(args.relays ?? []),
+        new CborSimple(null), // metadata slot is always present (Dijkstra pool_params must have 9 fields)
     ]);
     const body = new CborMap([
         { k: new CborUInt(0), v: setOf([new CborArray([new CborBytes(args.input.txHash), new CborUInt(args.input.index)])]) },
@@ -123,7 +127,8 @@ export function buildPqPoolRegistrationTx(args: PqPoolRegistrationArgs): PqPoolR
             ]),
         },
     ]);
-    // Dijkstra transaction array: [body, witnesses, auxiliary_data, is_valid].
+    // Block form: [body, witnesses, auxiliary_data, is_valid]; mempool/submit form drops is_valid.
     const txBytes = Cbor.encode(new CborArray([body, witnesses, new CborSimple(null), new CborSimple(true)]));
-    return { txBytes, txId: bodyHash, bodyBytes, bodyHash, changeLovelace };
+    const mempoolBytes = Cbor.encode(new CborArray([body, witnesses, new CborSimple(null)]));
+    return { txBytes, mempoolBytes, txId: bodyHash, bodyBytes, bodyHash, changeLovelace };
 }

@@ -13,6 +13,7 @@ import { verifyPqWitnessObject } from "../pq/witnessVerify";
 import { baseAddressBytes } from "./operator";
 import { generatePqPoolKeys, loadPqColdSigningKey, loadPqKesSeed, loadPqVrfSigningKey, readPqOperationalCert, writePqPoolKeys } from "./keystorePq";
 import { buildPqPoolRegistrationTx } from "./pqOnboard";
+import { txFactsOfCbor } from "../db/minibf/blockFacts";
 
 const fill = (n: number, b: number) => Uint8Array.from({ length: n }, () => b);
 
@@ -59,7 +60,7 @@ describe("PQ pool onboarding", () => {
         expect(numAt(b, cf0[0]!)).toBe(7);
         expect(intAt(b, cf0[2]!)).toBe(2_000_000n);
         expect(numAt(b, cf1[0]!)).toBe(3);
-        expect(cf1.length).toBe(9); // no metadata
+        expect(cf1.length).toBe(10); // tag + 9 pool_params (metadata null)
         expect(hex(bytesAt(b, cf1[1]!))).toBe(hex(new Uint8Array(blake2b_224(pool.cold.vkeyObj))));
         expect(hex(bytesAt(b, cf1[2]!))).toBe(hex(new Uint8Array(blake2b_256(pool.vrfVkeyObj))));
         expect(intAt(b, cf1[4]!)).toBe(340_000_000n);

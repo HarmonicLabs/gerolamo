@@ -1,14 +1,17 @@
-import { Multiplexer } from "@harmoniclabs/ouroboros-miniprotocols-ts";
+import { MiniProtocol, Multiplexer } from "@harmoniclabs/ouroboros-miniprotocols-ts";
 import { mkdirSync, unlinkSync, existsSync, chmodSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { dirname, resolve } from "node:path";
 import { logger } from "../../utils/logger";
 import { HandshakeResponder } from "./HandshakeResponder";
 import { getSharedChainDb } from "./GerolamoChainDb";
+import { N2NChainSyncHost } from "../n2n/N2NChainSyncHost";
+import { LocalBlockSource } from "./LocalBlockSource";
 import { LocalChainSyncHost } from "./LocalChainSyncHost";
 import { LocalTxSubmitHost } from "./LocalTxSubmitHost";
 import { LocalStateQueryHost } from "./LocalStateQueryHost";
 import { LocalTxMonitorHost } from "./LocalTxMonitorHost";
+import { getRelayStore } from "../../storage/nodeBlockStore";
 
 const n2cLogger = logger.child("n2c");
 
@@ -28,7 +31,7 @@ interface ActiveClient {
     socket: Socket;
     mplexer: Multiplexer;
     handshake: HandshakeResponder;
-    chainSync?: LocalChainSyncHost;
+    chainSync?: LocalChainSyncHost | N2NChainSyncHost;
     txSubmit?: LocalTxSubmitHost;
     stateQuery?: LocalStateQueryHost;
     txMonitor?: LocalTxMonitorHost;
@@ -130,7 +133,12 @@ function onConnection(
             );
             // Wire remaining N2C mini-protocols for this connection only.
             try {
-                client.chainSync = new LocalChainSyncHost(mplexer, chainDb);
+                // LocalChainSync serves whole blocks from the chunk store; the SQLite chain-db fallback
+                // has neither whole blocks nor dense block numbers (issue #31).
+                const relay = getRelayStore();
+                client.chainSync = relay
+                    ? new N2NChainSyncHost(mplexer, new LocalBlockSource(relay), { peer, protocol: MiniProtocol.LocalChainSync })
+                    : new LocalChainSyncHost(mplexer, chainDb);
                 client.txSubmit = new LocalTxSubmitHost(mplexer);
                 client.stateQuery = new LocalStateQueryHost(mplexer, chainDb, networkMagic, Number(versionNumber));
                 client.txMonitor = new LocalTxMonitorHost(mplexer, Number(versionNumber));

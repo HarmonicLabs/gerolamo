@@ -34,8 +34,8 @@ import { certDepositsAndRefunds, rewardAccountKey, type RuleSink } from "./ledge
 export const DIJKSTRA_ERA = 8;
 export const isDijkstraEra = (era: number | bigint): boolean => Number(era) >= DIJKSTRA_ERA;
 
-const hex = (h: any): string => String(h?.toString?.() ?? h ?? "").toLowerCase();
 const toHexBytes = (b: Uint8Array): string => Buffer.from(b).toString("hex");
+const hex = (h: any): string => h instanceof Uint8Array ? toHexBytes(h) : String(h?.toString?.() ?? h ?? "").toLowerCase();
 
 /** The sub-transactions of a top-level Dijkstra body (`[]` for any other body). */
 export function subTransactionsOf(body: any): any[] {
@@ -150,7 +150,11 @@ export function checkDijkstraGuarding(sink: RuleSink, t: { body: any; redeemers:
         else if (!t.providedScripts.has(hex(g.hash))) sink.failures.push(`MissingScriptWitnesses: script guard ${hex(g.hash).slice(0, 12)}… needs its script`);
     }
     const pointed = new Set(guarding.map((r) => Number(r.index)));
-    for (const sg of scriptGuards) if (!pointed.has(sg.index)) sink.failures.push(`MissingGuardingRedeemer: script guard ${sg.hash.slice(0, 12)}… (index ${sg.index}) has no redeemer`);
+    for (const sg of scriptGuards) {
+        // a native script guard is satisfied by its native script witness, no guarding redeemer
+        if (t.providedScripts.get(sg.hash)?.kind === "native") continue;
+        if (!pointed.has(sg.index)) sink.failures.push(`MissingGuardingRedeemer: script guard ${sg.hash.slice(0, 12)}… (index ${sg.index}) has no redeemer`);
+    }
     for (const b of [t.body, ...subBodiesOf(t.body)]) for (const c of (b?.certs ?? []) as any[]) {
         if (c?.blsKey != null || c?.bls_key != null) sink.reports.push("POOL BLS proof-of-possession not verified yet (bug 428)");
     }

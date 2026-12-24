@@ -137,5 +137,13 @@ describe("Dijkstra mempool (bug 432)", () => {
         sink.failures.length = 0;
         checkDijkstraGuarding(sink as any, { body: { guards }, redeemers: [{ tag: 6, index: 1 }], providedScripts: new Map() });
         expect(sink.failures.some((f) => f.startsWith("ScriptHashNotFoundForPurpose"))).toBe(true);
+        // native script guard: the native script witness satisfies it, no guarding redeemer needed
+        sink.failures.length = 0;
+        checkDijkstraGuarding(sink as any, {
+            body: { guards },
+            redeemers: [],
+            providedScripts: new Map([["11".repeat(28), { kind: "native" }]]),
+        });
+        expect(sink.failures).toEqual([]);
     });
 });

@@ -13,7 +13,7 @@
  */
 import { Cbor, CborArray, CborBytes, CborMap, CborSimple, CborTag, CborUInt, LazyCborArray, type CborObj } from "@harmoniclabs/cbor";
 import { blake2b_256 } from "@harmoniclabs/crypto";
-import { DijkstraAuxiliaryData, DijkstraTxBody, DijkstraTxWitnessSet } from "@harmoniclabs/cardano-ledger-ts";
+import { DijkstraAuxiliaryData, DijkstraSubTransactionBody, DijkstraTxBody, DijkstraTxWitnessSet } from "@harmoniclabs/cardano-ledger-ts";
 import { decodePqHeader, type PqHeader } from "../pq/header";
 import type { PQConfig } from "../pq/config";
 
@@ -79,11 +79,46 @@ function decodePqWitnessSet(raw: Uint8Array): any {
     return { ...restWs, vkeyWitnesses, cborRef: { toBuffer: () => raw } };
 }
 
+function rawCborOf(o: CborObj): Uint8Array {
+    const ref = (o as any).subCborRef;
+    return ref && typeof ref.toBuffer === "function" ? ref.toBuffer() : Cbor.encode(o);
+}
+
+/** Nasty transaction (Dijkstra key 23, CIP-118): its witness set key 0 carries PQ objects. */
+function decodeNastyTransaction(raw: Uint8Array): any {
+    const lazy = Cbor.parseLazy(raw) as LazyCborArray;
+    if (!(lazy instanceof LazyCborArray) || lazy.array.length !== 3) {
+        throw new Error("PQ block: nasty transaction must be [body, witness_set, auxiliary_data]");
+    }
+    const [bodyRaw, witsRaw, auxRaw] = lazy.array as [Uint8Array, Uint8Array, Uint8Array];
+    const body: any = DijkstraSubTransactionBody.fromCbor(bodyRaw);
+    const witnessSet = decodePqWitnessSet(witsRaw);
+    const auxObj = Cbor.parse(auxRaw, { keepRef: true });
+    const auxiliaryData = auxObj instanceof CborSimple && auxObj.simple === null
+        ? null
+        : DijkstraAuxiliaryData.fromCborObj(auxObj);
+    return { body, witnessSet, auxiliaryData };
+}
+
+/** Decode a Dijkstra tx body, taking nasty transactions out before ledger-ts sees their PQ witnesses. */
+function decodeDijkstraTxBodyPq(bodyRaw: Uint8Array): any {
+    const parsed = Cbor.parse(bodyRaw, { keepRef: true });
+    if (!(parsed instanceof CborMap)) throw new Error("PQ block: tx body is not a map");
+    const nastyEntry = parsed.map.find(({ k }) => k instanceof CborUInt && k.num === 23n);
+    if (!nastyEntry) return DijkstraTxBody.fromCborObj(parsed);
+    const nasty = setItems(nastyEntry.v).map((s) => decodeNastyTransaction(rawCborOf(s)));
+    const rest = parsed.map.filter(({ k }) => !(k instanceof CborUInt && k.num === 23n));
+    // keep the original body bytes as cborRef so body.hash stays the real tx body hash
+    const body: any = (DijkstraTxBody as any).fromCborObj(new CborMap(rest), bodyRaw);
+    body.subTransactions = nasty;
+    return body;
+}
+
 function decodeTx(rawTx: Uint8Array): any {
     const lazy = Cbor.parseLazy(rawTx) as LazyCborArray;
     if (lazy.array.length !== 4) throw new Error(`PQ block: block_transaction must have 4 fields, got ${lazy.array.length}`);
     const [bodyRaw, witsRaw, auxRaw, validRaw] = lazy.array as [Uint8Array, Uint8Array, Uint8Array, Uint8Array];
-    const body: any = DijkstraTxBody.fromCborObj(Cbor.parse(bodyRaw, { keepRef: true }));
+    const body: any = decodeDijkstraTxBodyPq(bodyRaw);
     const witnesses = decodePqWitnessSet(witsRaw);
     const validObj = Cbor.parse(validRaw);
     const isScriptValid = validObj instanceof CborSimple && validObj.simple === true;

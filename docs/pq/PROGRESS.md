@@ -105,6 +105,12 @@ Implemented `src/pq/header.ts`:
 - Local Dell XPS node stopped; only the VM runs QD.
 - **Explorer live at `https://qdexplorer.onchainapps.io`** (public: CF DNS-only A → 63.45.33.80, edge nginx VM 100 192.168.1.212 with LE cert → webhost13 192.168.1.199 Apache vhost `qdexplorer.conf` docroot `/var/www/qdexplorer.onchainapps.io/build`, proxies `/api/` + `/metrics` → 192.168.1.192:3040; LAN copy also `http://192.168.1.192:3050`, VM 106 systemd `quantum-dingo-explorer.service`): Solid/Vite/Bun app in `/media/bakon/data/Dev/HarmonicLabs/quantum-dingo-explorer` (blocks, pool lattice, search, shareable detail pages `/block/…` `/tx/…` `/pool/…` `/address/…` with tx CBOR via `@harmoniclabs/cbor`; quantum canvas/aurora theme).
 
+## Live sync fixes (2026-12-24 08:35–08:45 UTC)
+- Node restarted after the slot 495879 decode halt. `pqBlock.ts` now decodes **nasty transactions** (CIP-118, tx-body key 23) whose witness set key 0 carries PQ objects: nasty txs are pulled out of the body map before ledger-ts decodes them, their bodies/hashes come from the original bytes, and they are attached as `body.subTransactions`; top-level body `cborRef` stays the original body bytes so its hash is unchanged. Regression test in `src/pq/quantumDingoBlock.test.ts`.
+- Next halt at slot 496022: `MissingGuardingRedeemer` on tx[0] — a **native script guard** is satisfied by its native script witness, no tag-6 guarding redeemer needed. `checkDijkstraGuarding` now skips guards whose provided script is native; test in `src/mempool/dijkstraMempool.test.ts`; `hex()` helper handles `Uint8Array` hashes.
+- Re-synced and **caught up to relay tip hash-for-hash**: block **24421 / slot 517705 / `92bf1cd8b012…`** (relay-1 probe identical). Range-pipeline reset warnings during catch-up (MsgNoBlocks/stale ranges) recovered on re-anchor; no halt after 496022.
+- Pool still registered with **0 stake** — awaiting the 1M delegation (effective epoch+2).
+
 ## Next action
 Mike clicks the 1M delegation to `pool19f2tlxnnxxe9rp6qqvfk8eq70rl60vn6eanaxa2xcpry2dmtxyq` on the faucet as `@bakon11` (effective epoch+2). Then D5 BlockProducer PQ wiring (forgePq exists; startBlockProducer/BlockProducer adoption + compact opcert selection) and Phase P pure-TS primitives.
 

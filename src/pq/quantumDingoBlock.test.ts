@@ -116,4 +116,33 @@ describe("Quantum Dingo PQ block view (D2)", () => {
         expect(toHex(vkey)).toBe(toHex(Buffer.from(vkey)));
         expect(sig.length).toBe(64);
     });
+    test("nasty transaction (key 23) with PQ witnesses decodes and keeps the real body hash", () => {
+        const seed = fill(32, 0x22);
+        const vkeyObj = encodeObject(CIP_ALG_ID.ML_DSA_44, OBJ_KIND.PUBLIC_KEY, mlDsa44.publicKey(seed));
+        const sigObj = encodeObject(CIP_ALG_ID.ML_DSA_44, OBJ_KIND.SIGNATURE, mlDsa44.sign(seed, bodyHash));
+        const pair = new CborArray([new CborBytes(vkeyObj), new CborBytes(sigObj)]);
+        const wits = Cbor.encode(new CborMap([{ k: new CborUInt(0n), v: new CborTag(258, new CborArray([pair])) }]));
+        const subBody = new CborMap([
+            { k: new CborUInt(0n), v: new CborArray([]) },
+            { k: new CborUInt(1n), v: new CborArray([]) },
+        ]);
+        const subBodyBytes = Cbor.encode(subBody);
+        const nastyTx = new CborArray([Cbor.parse(subBodyBytes), Cbor.parse(wits), new CborSimple(null)]);
+        const bodyBytes = Cbor.encode(new CborMap([
+            { k: new CborUInt(0n), v: new CborArray([]) },
+            { k: new CborUInt(1n), v: new CborArray([]) },
+            { k: new CborUInt(2n), v: new CborUInt(0n) },
+            { k: new CborUInt(23n), v: new CborArray([nastyTx]) },
+        ]));
+        const tx = new CborArray([Cbor.parse(bodyBytes), Cbor.parse(wits), new CborSimple(null), new CborSimple(true)]);
+        const blockBody = new CborArray([new CborArray([tx]), new CborSimple(null), new CborSimple(null)]);
+        const blockCbor = Cbor.encode(new CborArray([new CborUInt(8n), new CborArray([Cbor.parse(hex(headers.headers[0]!.headerHex)), blockBody])]));
+        const view = decodePqBlockView(blockCbor, CFG);
+        const body: any = view.block.transactionBodies[0];
+        expect(toHex(body.hash.toBuffer())).toBe(toHex(blake2b_256(bodyBytes)));
+        expect(body.subTransactions.length).toBe(1);
+        const nasty = body.subTransactions[0];
+        expect(toHex(nasty.body.hash.toBuffer())).toBe(toHex(blake2b_256(subBodyBytes)));
+        expect(toHex(nasty.witnessSet.vkeyWitnesses[0].vkey)).toBe(toHex(vkeyObj));
+    });
 });

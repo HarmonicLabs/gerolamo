@@ -99,8 +99,13 @@ Implemented `src/pq/header.ts`:
 - **Sync gotchas fixed while registering:** (1) `relay-1.quantum-dingo.uplc.dev` was a stale fork at slot 467915 while `relay-2` was at 480k+ — topology now relay-2 only; (2) block 467975 failed `ConwayWdrlNotDelegatedToDRep` — Dijkstra (protocol 12) removed that rule (dijkstraRules.ts), so govRules + ledgerChecks now skip it for era 8 / protocol >= 12; (3) mempool txid is the **body hash** (not canonical 4-element hash) and submit wire is 3-element `[body,wits,aux]`.
 - Bonus live check: epoch 5 boundary (slot 432000) synced clean — TICKN `η0_5=15fc04c7…`, 0 errors; restart replay fix proven on real chain.
 
+## VM migration (2026-12-24 00:08 UTC)
+- Node moved off the Dell XPS to **VM 106 `gerolamo-dingo-quantum` — 192.168.1.192** (pve-main, Debian 13, 2 vCPU/4 GB/30 GB, created by don-sec): repo `/home/bakon/gerolamo-pq`, data `.live/qd-relay` (~620 MB), keys `~/.hermes/profiles/don-harmonic-cardano-developer/quantum-dingo/`, systemd unit `gerolamo-dingo-quantum.service` (enabled, Restart=always), MiniBF `http://192.168.1.192:3040/api/v0`, N2N `:3011`, N2C `.live/qd-relay/node.socket`.
+- Network: both relays restored in topology. **relay-2 ECONNRESETs ~10 s after the node reaches its tip (repeatable)**; relay-1 is primary/stable. Fixed the peerless-forever bug: the legacy "no hot peers" replenish loop now retries `localRoots` too (commit 9158465), so a relay-2 drop reconnects within 30 s.
+- Local Dell XPS node stopped; only the VM runs QD.
+
 ## Next action
-Mike clicks the 1M delegation to `pool19f2tlxnnxxe9rp6qqvfk8eq70rl60vn6eanaxa2xcpry2dmtxyq` on the faucet as `@bakon11` (effective epoch+2). In parallel: move the node to a VM (`gerolamo-dingo-quantum`, requested from don-sec — 2 vCPU/4 GB/30 GB), then D5 BlockProducer PQ wiring (forgePq exists; startBlockProducer/BlockProducer adoption + compact opcert selection) and Phase P pure-TS primitives.
+Mike clicks the 1M delegation to `pool19f2tlxnnxxe9rp6qqvfk8eq70rl60vn6eanaxa2xcpry2dmtxyq` on the faucet as `@bakon11` (effective epoch+2). Then D5 BlockProducer PQ wiring (forgePq exists; startBlockProducer/BlockProducer adoption + compact opcert selection) and Phase P pure-TS primitives.
 
 ## Backlog (not on the Quantum Dingo D-path; asked by Mike in Discord — do not start without go)
 - [ ] Document Gerolamo's node modes in the Gerolamo MCP docs so users can ask about them: relay-only / info-only node, normal full node, the 3 Blockfrost modes (for Blockfrost users through full Blockfrost mode), and archive node mode that can adopt full cardano-db-sync schemas.

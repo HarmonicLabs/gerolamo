@@ -103,6 +103,7 @@ Implemented `src/pq/header.ts`:
 - Node moved off the Dell XPS to **VM 106 `gerolamo-dingo-quantum` — 192.168.1.192** (pve-main, Debian 13, 2 vCPU/4 GB/30 GB, created by don-sec): repo `/home/bakon/gerolamo-pq`, data `.live/qd-relay` (~620 MB), keys `~/.hermes/profiles/don-harmonic-cardano-developer/quantum-dingo/`, systemd unit `gerolamo-dingo-quantum.service` (enabled, Restart=always), MiniBF `http://192.168.1.192:3040/api/v0`, N2N `:3011`, N2C `.live/qd-relay/node.socket`.
 - Network: both relays restored in topology. **relay-2 ECONNRESETs ~10 s after the node reaches its tip (repeatable)**; relay-1 is primary/stable. Fixed the peerless-forever bug: the legacy "no hot peers" replenish loop now retries `localRoots` too (commit 9158465), so a relay-2 drop reconnects within 30 s.
 - Local Dell XPS node stopped; only the VM runs QD.
+- **Explorer live at `http://192.168.1.192:3050`** (VM 106, systemd `quantum-dingo-explorer.service`): Solid/Vite/Bun app in `/media/bakon/data/Dev/HarmonicLabs/quantum-dingo-explorer` (blocks, pool lattice, tx/CBOR modals via `@harmoniclabs/cbor`, search; `/metrics` same-origin passthrough; quantum canvas/aurora theme).
 
 ## Next action
 Mike clicks the 1M delegation to `pool19f2tlxnnxxe9rp6qqvfk8eq70rl60vn6eanaxa2xcpry2dmtxyq` on the faucet as `@bakon11` (effective epoch+2). Then D5 BlockProducer PQ wiring (forgePq exists; startBlockProducer/BlockProducer adoption + compact opcert selection) and Phase P pure-TS primitives.

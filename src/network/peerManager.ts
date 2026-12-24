@@ -1524,6 +1524,11 @@ async function initLegacyHotFirst(config: GerolamoConfig): Promise<void> {
         for (const ap of topology.bootstrapPeers ?? []) {
             if (ap.kind !== "srv") await addHot(ap.host, ap.port);
         }
+        for (const root of topology.localRoots) {
+            for (const ap of root.accessPoints) {
+                if (ap.kind !== "srv") await addHot(ap.host, ap.port);
+            }
+        }
     }, 30_000);
 
     void bootstrapList;

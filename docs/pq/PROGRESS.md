@@ -112,7 +112,7 @@ Implemented `src/pq/header.ts`:
 - Pool still registered with **0 stake** — awaiting the 1M delegation (effective epoch+2).
 
 ## Next action
-Mike clicks the 1M delegation to `pool19f2tlxnnxxe9rp6qqvfk8eq70rl60vn6eanaxa2xcpry2dmtxyq` on the faucet as `@bakon11` (effective epoch+2). Then D5 BlockProducer PQ wiring (forgePq exists; startBlockProducer/BlockProducer adoption + compact opcert selection) and Phase P pure-TS primitives.
+Delegation to `pool19f2tlxnnxxe9rp6qqvfk8eq70rl60vn6eanaxa2xcpry2dmtxyq` is **CONFIRMED** on-chain (tx `9a0b19b0…2f1a5`, block 25566 / slot 540521, epoch 6 → effective **epoch 8**; pool live/active stake stays 0 until then; `declared_pledge` 0 from the registration cert). Next: **D5 BlockProducer PQ wiring** (startBlockProducer/BlockProducer era 8 + LaV leader + compact opcert selection + adopt) and **Phase P pure-TS primitives**.
 
 ## Backlog (not on the Quantum Dingo D-path; asked by Mike in Discord — do not start without go)
 - [ ] Document Gerolamo's node modes in the Gerolamo MCP docs so users can ask about them: relay-only / info-only node, normal full node, the 3 Blockfrost modes (for Blockfrost users through full Blockfrost mode), and archive node mode that can adopt full cardano-db-sync schemas.

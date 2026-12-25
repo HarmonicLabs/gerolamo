@@ -168,19 +168,22 @@ describe("N2NChainSyncHost: pipelined RequestNext at the tip (bug 392)", () => {
         for (let i = 0; i < 3; i++) { mux.emit(MiniProtocol.ChainSync as any, new ChainSyncRequestNext().toCborBytes()); await Bun.sleep(0); }
         await Bun.sleep(5);
         const kinds = () => mux.sent.map((b) => decode(b).constructor.name);
-        expect(kinds()).toEqual(["ChainSyncIntersectFound", "ChainSyncRollBackwards", "ChainSyncAwaitReply", "ChainSyncAwaitReply", "ChainSyncAwaitReply"]);
+        // one AwaitReply outstanding at a time: the second and third pipelined requests wait
+        expect(kinds()).toEqual(["ChainSyncIntersectFound", "ChainSyncRollBackwards", "ChainSyncAwaitReply"]);
         expect(host.owedReplies).toBe(3);
         // three new blocks arrive over time: each owed request gets its RollForward, in order
         store.headers.push({ point: point(30n, 4), blockNo: 4n, data: new CborArray([new CborUInt(30)]) });
         await Bun.sleep(40);
         expect(kinds().filter((k) => k === "ChainSyncRollForward").length).toBe(1);
         expect(host.owedReplies).toBe(2);
+        // the answered request yields one new AwaitReply for the next request in line
+        expect(kinds().filter((k) => k === "ChainSyncAwaitReply").length).toBe(2);
         store.headers.push({ point: point(31n, 5), blockNo: 5n, data: new CborArray([new CborUInt(31)]) }, { point: point(35n, 6), blockNo: 6n, data: new CborArray([new CborUInt(35)]) });
         await Bun.sleep(40);
         const forwards = mux.sent.map((b) => decode(b)).filter((m): m is ChainSyncRollForward => m instanceof ChainSyncRollForward);
         expect(forwards.map((f) => f.data)).toEqual([store.headers[3]!.data, store.headers[4]!.data, store.headers[5]!.data]);
         expect(host.owedReplies).toBe(0);
-        expect(mux.sent.map((b) => decode(b)).filter((m) => m instanceof ChainSyncAwaitReply).length).toBe(3);
+        expect(mux.sent.map((b) => decode(b)).filter((m) => m instanceof ChainSyncAwaitReply).length).toBe(2);
         // a new request after the tip is reached: an AwaitReply again, then served by the poll
         mux.emit(MiniProtocol.ChainSync as any, new ChainSyncRequestNext().toCborBytes());
         await Bun.sleep(5);

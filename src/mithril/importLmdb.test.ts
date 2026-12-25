@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CborArray, CborMap, CborTag, CborUInt, type CborObj } from "@harmoniclabs/cbor";
 import { LedgerStore } from "../ledger/LedgerStore";
+import { GovReads } from "../ledger/govStore";
 import { StakeReads } from "../ledger/stakeStore";
 import { CborWriter } from "../network/n2c/lsq/cborWriter";
 import { nonMyopicOfLedgerState } from "../consensus/nonMyopicSeed";
@@ -31,7 +32,7 @@ function snapshotWith(snaps: { mark: StakeSnapshot; set: StakeSnapshot; go: Stak
         slot: 1000, blockHash: "11".repeat(32), blockNo: 10, epoch: 7, blocksPrev: new Map(), blocksCur: new Map(), treasury: 0n, reserves: 1000n,
         umap: [], genDelegs: new Map(), irwdEmpty: true, pools: new Map(), futurePools: new Map(), retiring: new Map(), dreps: [], committeeState: new Map(), dormantEpochs: 0,
         deposited: 0n, fees: 0n, donation: 0n, incrementalStake: new Map(),
-        gov: { roots: {} as never, proposals: [], committee: null, constitution: { anchor: { url: "", hash: "00".repeat(32) }, script: null }, curPParams: pp, prevPParams: pp, futurePParams: { kind: "none" },
+        gov: { roots: {} as never, proposals: [], committee: null, constitution: { anchor: { url: "ipfs://constitution", hash: "ca".repeat(32) }, script: null }, curPParams: pp, prevPParams: pp, futurePParams: { kind: "none" },
             pulsing: { proposalIds: [], drepDistr: new Map(), drepStateCount: 0, poolDistr: new Map(), enacted: [], expired: [], delayed: false } },
         snapshots: { ...snaps, fee: 0n }, poolDistr: { pools: new Map(), total: 0n }, nonMyopicRewardPot: 123n, nonMyopicLikelihoods: likelihoods, stashedAvvm: false,
         praos: { lastSlot: 999, ocertCounters: new Map(), evolving: "22".repeat(32), candidate: "33".repeat(32), epochNonce: "44".repeat(32), previousEpochNonce: null, lab: null, lastEpochBlock: null },
@@ -50,6 +51,9 @@ describe("importStateToLmdb", () => {
         try {
             const sr = new StakeReads(st);
             for (const e of [5, 6, 7]) { expect(sr.snapshotZeroPools(e)).toEqual([Z]); expect(sr.snapshotPoolStake(e).get(A)).toBe(5n); }
+            // issue #31: the constitution anchor URL is stored next to the state hash
+            expect(new GovReads(st).constitutionAnchor()).toEqual({ url: "ipfs://constitution", hash: "ca".repeat(32) });
+            expect(new GovReads(st).state()?.constitutionHash).toBe("ca".repeat(32));
         } finally { st.close(); }
     });
 

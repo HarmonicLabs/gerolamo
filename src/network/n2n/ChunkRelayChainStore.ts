@@ -97,6 +97,17 @@ export class ChunkRelayChainStore implements RelayChainStore {
         return out;
     }
 
+    /** Up to `max` whole blocks after a point, wrapped as LocalChainSync sends them (`#6.24` bytes). */
+    async getNextBlocks(after: ChainPoint, max: number): Promise<Array<RelayHeader & { immutable: boolean }>> {
+        const blocks = await this.chainAfter(BigInt(after.blockHeader?.slotNumber ?? -1n), Math.max(1, Math.trunc(max)));
+        return blocks.map((b) => ({
+            ...ChunkRelayChainStore.intersection(b),
+            data: new CborTag(24n, new CborBytes(Uint8Array.from(b.bytes))),
+            prevHash: prevHashOf(b.bytes),
+            immutable: b.immutable,
+        }));
+    }
+
     async getNextHeader(after: ChainPoint): Promise<RelayHeader | undefined> {
         const afterSlot = after.blockHeader?.slotNumber ?? -1n;
         const [next] = await this.chainAfter(BigInt(afterSlot), 1);

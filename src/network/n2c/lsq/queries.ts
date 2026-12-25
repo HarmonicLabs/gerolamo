@@ -863,7 +863,9 @@ async function chainDepState(c: Ctx): Promise<Uint8Array> {
     const freeze = Math.floor((4 * Number(g.securityParam)) / Number(g.activeSlotsCoeff)); // Conway: randomness stabilisation window 4k/f
     let etaV: Uint8Array = hexBytes(row.startEvolvingHex), etaC: Uint8Array = hexBytes(row.startCandidateHex);
     let firstPrev: Uint8Array | null = null, tipPrev: Uint8Array | null = null;
-    for await (const b of chainBlocks(bs, start, p.hash, Number(p.slot))) {
+    // a snapshot import's start values belong to startSlot, not to the epoch's first slot: replay after it
+    const from = row.startSlot != null ? row.startSlot + 1 : start;
+    for await (const b of chainBlocks(bs, from, p.hash, Number(p.slot))) {
         const h = praosHeaderFacts(b.bytes);
         if (!h) continue;
         firstPrev ??= h.prevHash;
@@ -873,7 +875,7 @@ async function chainDepState(c: Ctx): Promise<Uint8Array> {
     }
     // the last block of the previous epoch: the first block of this one names it; its own prev hash is the nonce kept at the tick
     let lastEpochBlockPrev: Uint8Array | null = null;
-    const lastPrevEpoch = firstPrev ? await bs.byHash(firstPrev) : null;
+    const lastPrevEpoch = firstPrev && row.startSlot == null ? await bs.byHash(firstPrev) : null;
     if (lastPrevEpoch) lastEpochBlockPrev = praosHeaderFacts(lastPrevEpoch.bytes)?.prevHash ?? null;
     else if (row.startLabHex) lastEpochBlockPrev = hexBytes(row.startLabHex);
     if (!tipPrev) { const tb = await bs.byHash(hexBytes(p.hash)); tipPrev = tb ? praosHeaderFacts(tb.bytes)?.prevHash ?? null : null; }

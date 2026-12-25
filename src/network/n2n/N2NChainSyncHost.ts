@@ -30,12 +30,15 @@ export interface N2NChainSyncHostOptions {
     /** Peer label for the trace lines. */
     peer?: string;
     pollIntervalMs?: number;
+    /** Mini-protocol to serve on; the local socket uses LocalChainSync with whole blocks. */
+    protocol?: MiniProtocol;
 }
 
 export class N2NChainSyncHost {
     private readonly mplexer: Multiplexer;
     private readonly store: RelayChainStore;
     private readonly pollIntervalMs: number;
+    private readonly protocol: MiniProtocol;
     private readonly listener: (
         chunk: Uint8Array,
         header?: MultiplexerHeader,
@@ -65,6 +68,9 @@ export class N2NChainSyncHost {
      * started (2026-10-10), so the producer's blocks never reached the relay.
      */
     private owed = 0;
+    /** True from an AwaitReply until every owed request gets its RollForward / RollBackward: the
+     *  protocol allows one AwaitReply outstanding at a time (Ogmios drops the client on a second). */
+    private waiting = false;
 
     constructor(
         mplexer: Multiplexer,
@@ -75,10 +81,11 @@ export class N2NChainSyncHost {
         this.store = store;
         this.peer = options.peer ?? "peer";
         this.pollIntervalMs = Math.max(10, options.pollIntervalMs ?? 250);
+        this.protocol = options.protocol ?? MiniProtocol.ChainSync;
         this.listener = (chunk, header) => {
             if (isN2NInitiatorFrame(header)) this.onChunk(chunk);
         };
-        this.mplexer.on(MiniProtocol.ChainSync, this.listener);
+        this.mplexer.on(this.protocol, this.listener as any);
     }
 
     /** Slot the client has been served up to (null while it has not found an intersection). */
@@ -93,7 +100,7 @@ export class N2NChainSyncHost {
         if (this.pollTimer) clearTimeout(this.pollTimer);
         this.pollTimer = undefined;
         try {
-            this.mplexer.off(MiniProtocol.ChainSync, this.listener);
+            this.mplexer.off(this.protocol, this.listener as any);
         } catch {
             /* ignore */
         }
@@ -110,7 +117,7 @@ export class N2NChainSyncHost {
         this.trace("→", describe(message));
         sendN2NResponder(
             this.mplexer,
-            MiniProtocol.ChainSync,
+            this.protocol,
             message.toCborBytes(),
         );
     }
@@ -172,7 +179,7 @@ export class N2NChainSyncHost {
                 this.send(new ChainSyncRollBackwards({ point, tip: await this.store.getTip() }));
                 return;
             }
-            if (this.pollTimer) { this.send(new ChainSyncAwaitReply()); return; } // already waiting at the tip for an earlier request: this one waits too
+            if (this.waiting) return; // its turn comes after the request that is waiting at the tip
             await this.sendNextOrAwait();
             return;
         }
@@ -186,6 +193,7 @@ export class N2NChainSyncHost {
             await this.sendHeader(next);
             return;
         }
+        this.waiting = true;
         this.send(new ChainSyncAwaitReply());
         this.schedulePoll();
     }
@@ -245,13 +253,16 @@ export class N2NChainSyncHost {
         if (this.disposed) return;
         try {
             // Answer every owed request we can now; the rest wait for the next poll (bug 392).
+            let answered = 0;
             while (this.owed > 0) {
                 const next = await this.store.getNextHeader(this.cursor);
                 if (!next) break;
-                if (await this.rolledBackInstead(next)) continue; // the rollback answered one request
+                if (await this.rolledBackInstead(next)) { answered++; continue; } // the rollback answered one request
                 await this.sendHeader(next);
+                answered++;
             }
-            if (this.owed === 0) return;
+            if (this.owed === 0) { this.waiting = false; return; }
+            if (answered > 0) { this.waiting = true; this.send(new ChainSyncAwaitReply()); } // for the next request in line
         } catch (error) {
             log.warn("tip poll failed:", error);
         }

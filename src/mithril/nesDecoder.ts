@@ -5,7 +5,10 @@
  *
  * Pinned to the encoding written by cardano-node 11.0.x (cardano-ledger with the merged
  * stake/delegation snapshot maps, `StakePoolState` with deposit and delegator set, and the
- * DRep delegator sets; ouroboros-consensus Praos state with eight fields). Every section is
+ * DRep delegator sets; ouroboros-consensus Praos state with eight fields). Also reads the
+ * cardano-node 11.2 shapes (cardano-ledger-core 1.22: BLS pool key list after the VRF hash,
+ * phase-split stake snapshots, three-item `shelleyLedgerState` / `ext`) while the new lists
+ * are empty or absent; a non-empty new field fails loudly. Every section is
  * navigated with shape assertions that name the path, so a different node version fails loudly
  * instead of importing garbage. Verified field by field against the replay-6 preview ledger at
  * epoch 1415 (docs/PLAN_SNAPSHOT_BOOTSTRAP.md, phase C).
@@ -238,8 +241,11 @@ export function rewardAccount(o: CborObj | undefined, path: string): Cred {
     if (kind !== 0xe && kind !== 0xf) throw new LedgerSnapshotFormatError(`ledger state: ${path}: reward account header ${header.toString(16)}`);
     return { type: kind === 0xf ? 1 : 0, hash: h.slice(2) };
 }
-function poolStateOf(o: CborObj | undefined, path: string): PoolState {
-    const a = arr(o, path, 10);
+export function poolStateOf(o: CborObj | undefined, path: string): PoolState {
+    const items = arr(o, path);
+    // cardano-node 11.2 adds the pool's BLS key list after the VRF hash (cardano-ledger-core 1.22);
+    // only the empty list form is read, the pre-11.2 shape is 10 items.
+    const a = items.length === 11 && arr(items[1], `${path}.blsKeys`).length === 0 ? [items[0], ...items.slice(2)] : arr(o, path, 10);
     const margin = rational(a[3], `${path}.margin`);
     return {
         vrf: bytes(a[0], `${path}.vrf`, 32), pledge: big(a[1], `${path}.pledge`), cost: big(a[2], `${path}.cost`),
@@ -252,8 +258,12 @@ function poolStateOf(o: CborObj | undefined, path: string): PoolState {
         delegators: set(a[9], `${path}.delegators`).map((x, i) => cred(x, `${path}.delegators[${i}]`)),
     };
 }
-function snapshotOf(o: CborObj | undefined, path: string): StakeSnapshot {
-    const a = arr(o, path, 2);
+export function snapshotOf(o: CborObj | undefined, path: string): StakeSnapshot {
+    // cardano-node 11.2 splits stake snapshots by phase (MarkSnapShot / SetSnapShot / GoSnapShot): the
+    // two maps are wrapped once more, with a different tail per phase (mark: two numbers, set: [], go: none).
+    // Only the maps are read; the pre-11.2 shape is a bare pair.
+    const outer = arr(o, path);
+    const a = outer[0] instanceof CborArray ? arr(outer[0], `${path}.maps`, 2) : arr(o, path, 2);
     const stake = new Map<string, { stake: bigint; pool: string }>();
     for (const { k, v } of map(a[0], `${path}.stake`)) {
         const c = cred(k, `${path}.stake.key`);
@@ -263,7 +273,9 @@ function snapshotOf(o: CborObj | undefined, path: string): StakeSnapshot {
     const pools = new Map<string, SnapshotPool>();
     for (const { k, v } of map(a[1], `${path}.pools`)) {
         const id = bytes(k, `${path}.pools.key`, 28);
-        const p = arr(v, `${path}.pools.${id.slice(0, 8)}`, 10);
+        // the BLS key list is inserted after the VRF hash; only the empty form is read
+        const items = arr(v, `${path}.pools.${id.slice(0, 8)}`);
+        const p = items.length === 11 && arr(items[5], `${path}.pools.${id.slice(0, 8)}.blsKeys`).length === 0 ? [...items.slice(0, 5), ...items.slice(6)] : arr(v, `${path}.pools.${id.slice(0, 8)}`, 10);
         const ratio = rational(p[1], `${path}.pools.ratio`), margin = rational(p[7], `${path}.pools.margin`);
         pools.set(id, {
             stake: big(p[0], `${path}.pools.stake`), ratioNum: ratio.num, ratioDen: ratio.den,
@@ -346,13 +358,20 @@ export function decodeLedgerSnapshot(stateBytes: Uint8Array): LedgerSnapshot {
     const top = arr(Cbor.parse(stateBytes), "top", 2);
     const version = int(top[0], "top.version");
     if (version !== 1) throw new LedgerSnapshotFormatError(`ledger state: ExtLedgerState version ${version} (expected 1)`);
-    const root = arr(top[1], "ext", 2);
+    const root = arr(top[1], "ext");
+    // cardano-node 11.2 appends a third part to ExtLedgerState: [ledger, header, [x, []]] (ouroboros-consensus 5.5).
+    // Its inner list is read only while empty; the pre-11.2 shape is two items.
+    if (root.length === 3) {
+        const extra = arr(root[2], "ext.2", 2);
+        if (arr(extra[1], "ext.2.1").length !== 0) throw new LedgerSnapshotFormatError("ledger state: ext.2: non-empty list (unsupported)");
+    } else arr(top[1], "ext", 2);
     const telescope = arr(root[0], "ledger.telescope", 7);
     const current = arr(telescope[6], "ledger.conway", 2);
     const sls = arr(current[1], "ledger.conway.state", 2);
     const slsVersion = int(sls[0], "ledger.conway.state.version");
     if (slsVersion !== 2) throw new LedgerSnapshotFormatError(`ledger state: ShelleyLedgerState version ${slsVersion} (expected 2)`);
-    const shelley = arr(sls[1], "shelleyLedgerState", 4);
+    // cardano-node 11.2 writes three items here instead of four; the first two are unchanged.
+    const shelley = root.length === 3 ? arr(sls[1], "shelleyLedgerState", 3) : arr(sls[1], "shelleyLedgerState", 4);
     const tipArr = arr(shelley[0], "shelleyLedgerState.tip", 1);
     const tip = arr(tipArr[0], "shelleyLedgerState.tip.point", 3);
     const nes = arr(shelley[1], "nes", 7);

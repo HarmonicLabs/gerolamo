@@ -151,6 +151,11 @@ export function setNodeBlockStore(store: BlockStore | null): void {
     relayStore = store ? new ChunkRelayChainStore(store) : null;
 }
 
+/** The chunk-backed relay store for N2C LocalChainSync (null when no block store is open). */
+export function getRelayStore(): ChunkRelayChainStore | null {
+    return relayStore;
+}
+
 export function getNodeBlockStore(): BlockStore | null {
     return nodeStore;
 }

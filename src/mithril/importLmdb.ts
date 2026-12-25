@@ -185,6 +185,7 @@ export async function importStateToLmdb(opts: ImportLmdbStateOptions): Promise<I
             if (s.gov.committee) for (const [cold, expiry] of s.gov.committee.members) { const h = hotOf(cold); g.putCommittee(ccKey(cold), { expiresEpoch: expiry, hot: h.hot, resigned: h.resigned }); count("gov_committee", 1); }
             for (const [cold, a] of s.committeeState) { g.putCommitteeAuth(ccKey(cold), { hot: "hot" in a ? ccKey(typedHex(a.hot)) : null, resigned: "hot" in a ? 0 : 1 }); count("gov_committee_auth", 1); }
             const pending = { epoch: E, ratified: s.gov.pulsing.enacted, expired: s.gov.pulsing.expired };
+            g.putConstitutionAnchor({ url: s.gov.constitution.anchor.url, hash: s.gov.constitution.anchor.hash });
             g.putState({ credSchema: 1, thrNum: Number(s.gov.committee?.thresholdNum ?? 0n), thrDen: Number(s.gov.committee?.thresholdDen ?? 1n), constitutionHash: s.gov.constitution.anchor.hash, constitutionScript: s.gov.constitution.script ?? null, noConfidence: s.gov.committee ? 0 : 1, prevPP: s.gov.roots.pparams ?? null, prevHF: s.gov.roots.hardFork ?? null, prevCC: s.gov.roots.committee ?? null, prevCons: s.gov.roots.constitution ?? null, seededEpoch: E, dormantEpochs: s.dormantEpochs, pending: JSON.stringify(pending) });
             count("gov_state", 1);
             const ratified = new Set(s.gov.pulsing.enacted);

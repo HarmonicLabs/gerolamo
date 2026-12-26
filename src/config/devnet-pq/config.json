@@ -1,0 +1,53 @@
+{
+  "network": "testnet",
+  "networkMagic": 42,
+  "role": "relay",
+  "byronGenesisFile": "./src/config/devnet-pq/byron-genesis.json",
+  "shelleyGenesisFile": "./src/config/devnet-pq/shelley-genesis.json",
+  "alonzoGenesisFile": "./src/config/devnet-pq/alonzo-genesis.json",
+  "conwayGenesisFile": "./src/config/devnet-pq/conway-genesis.json",
+  "cardanoNodeConfigFile": "./src/config/devnet-pq/node-config.json",
+  "byronGenesisHash": "78b616a6d4a84a47d0a2d2181d86b9cb9b4628202fe90093b2af3188d0b5e3a7",
+  "shelleyGenesisHash": "df86257c8486c5a87b5fa0043faae2dd6fb67ccfa9c68d419bab33ce8870e687",
+  "alonzoGenesisHash": "5b03f5cbf272f2c36a5fbf070168f1aec5af1b2dc1ac09e1819c43d1b56cbdfb",
+  "conwayGenesisHash": "69521fa3561ea74272c8644e957f82487c000ea1c90e6dfa66763dbb5143be8e",
+  "topologyFile": "./src/config/devnet-pq/topology.json",
+  "syncFromTip": false,
+  "syncFromGenesis": true,
+  "ledgerStore": "lmdb",
+  "ledgerSqlWrites": false,
+  "logLevel": "info",
+  "dbPath": "./.live/devnet-pq/relay.db",
+  "port": 3030,
+  "unixSocket": false,
+  "n2c": {
+    "enabled": true,
+    "socketPath": "./.live/devnet-pq/node.socket"
+  },
+  "n2n": {
+    "enabled": true,
+    "host": "0.0.0.0",
+    "port": 3001,
+    "maxConnections": 64,
+    "maxRangeBlocks": 256,
+    "handshakeTimeoutMs": 10000,
+    "idleTimeoutMs": 120000
+  },
+  "logs": {
+    "logToFile": false,
+    "logToConsole": true,
+    "logDirectory": "./.live/devnet-pq/logs"
+  },
+  "tuiEnabled": false,
+  "snapshot": {
+    "enable": false,
+    "source": "blockfrost"
+  },
+  "peerGovernor": {
+    "enabled": false
+  },
+  "ExperimentalHardForksEnabled": true,
+  "experimentalHardForksEnabled": true,
+  "genesisBlockHash": "78b616a6d4a84a47d0a2d2181d86b9cb9b4628202fe90093b2af3188d0b5e3a7",
+  "forgeTipLagSlots": 200000
+}

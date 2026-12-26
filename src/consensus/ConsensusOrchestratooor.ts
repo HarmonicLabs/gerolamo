@@ -102,7 +102,7 @@ import { pruneLedgerJournal, setApplyBlock, withJournalingOff } from "../db/ledg
 import { blake2b_224 } from "@harmoniclabs/crypto";
 import { assertBlockRangeMatches } from "./blockRange";
 import { splitEraBlock } from "./bodyHash";
-import { introCertFromRollForward } from "../pq/opcertReuse";
+import { introCertFromRollForward, opcertReuseKey } from "../pq/opcertReuse";
 import { pqGate } from "../pq/config";
 import { experimentalHardForksEnabled } from "./hfc/experimental";
 import { insertPqOpcertIntro, selectPqOpcertIntros } from "../db/pqOpcertIntro";
@@ -2918,8 +2918,16 @@ export class ConsensusOrchestrator {
         // fail them at every other node must never be published.
         const nonceHex = await this.getEpochNonce(parsed.epoch);
         if (!nonceHex) throw new Error(`adoptLocalBlock: no η0 for epoch ${parsed.epoch}`);
-        const headerOk = await validateHeader(parsed.multiEraHeader, fromHex(nonceHex), this.config).catch((err) => { throw new Error(`adoptLocalBlock: header validation threw: ${(err as Error)?.message ?? err}`); });
+        // PQ opcert-reuse: our own reuse headers validate against introductions known on our chain.
+        await this.ensurePqOpcertIntros();
+        const localIntro = introCertFromRollForward(local.bytes);
+        const reuseKnown = (q: { poolHash: string; hotVkey: string; counter: number | bigint; kesPeriod: number | bigint }): boolean =>
+            this.pqOpcertIntros.has(opcertReuseKey(q)) || localIntro === opcertReuseKey(q);
+        const headerOk = await validateHeader(parsed.multiEraHeader, fromHex(nonceHex), this.config, reuseKnown
+            ? { opcertReuseKnown: reuseKnown }
+            : undefined).catch((err) => { throw new Error(`adoptLocalBlock: header validation threw: ${(err as Error)?.message ?? err}`); });
         if (!headerOk) throw new Error("adoptLocalBlock: header fails our own header rules (VRF / KES / opcert)");
+        if (localIntro) this.recordPqIntro({ pqIntro: localIntro });
         const block = new BlockFetchBlock({ blockData: blockFetchBytes });
         this.verifiedIdentities.set(block, identity);
         // A pending entry like a peer header's, so the applier writes the volatile header row

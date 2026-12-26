@@ -15,20 +15,23 @@ import { readEpochParamsRaw } from "../consensus/epochParams";
 import { epochForSlot, getEpochNetwork } from "../utils/epochFromSlotCalculations";
 import { bech32Decode, buildWithMinFee, KeyEnvelopeType, loadSigningKey, messageMetadata, txId, type KeyPair } from "./operator";
 import { normalizeEpochNetwork } from "../utils/epochFromSlotCalculations";
+import { pqConfigFromGenesis } from "../pq/config";
+import { PqBlockProducer } from "./pqBlockProducer";
 import { logger } from "../utils/logger";
-import { BlockProducer, nodeAdapter } from "./BlockProducer";
+import { BlockProducer, nodeAdapter, type ShelleyGenesisLike } from "./BlockProducer";
 
-let producer: BlockProducer | null = null;
+let producer: BlockProducer | PqBlockProducer | null = null;
 
-export function getBlockProducer(): BlockProducer | null {
+export function getBlockProducer(): BlockProducer | PqBlockProducer | null {
     return producer;
 }
 
-export async function startBlockProducer(config: GerolamoConfig): Promise<BlockProducer> {
+export async function startBlockProducer(config: GerolamoConfig): Promise<BlockProducer | PqBlockProducer> {
     const consensus = getConsensus();
     if (!consensus) throw new Error("consensus orchestrator not initialised");
     const pc = config.producer!;
-    const genesis = await Bun.file(config.shelleyGenesisFile).json() as { activeSlotsCoeff: number; slotsPerKESPeriod: number; maxKESEvolutions: number };
+    const genesis = await Bun.file(config.shelleyGenesisFile).json() as ShelleyGenesisLike & { pqCrypto?: unknown };
+    const pqCfg = pqConfigFromGenesis(genesis as { pqCrypto?: any });
     // The network the node set at startup (from --network / --network); `config.network` is not
     // always populated, and its default is preprod — the producer then computed KES period 1015
     // on preview (period 944) and refused a valid certificate (2026-09-10 06:11 UTC).
@@ -41,7 +44,7 @@ export async function startBlockProducer(config: GerolamoConfig): Promise<BlockP
     const tableEra = tip && Number(tip.slot) >= 0 && epochOf(network, tip.slot) >= conwayEpoch ? 7 : 6;
     // Bug 237 (2026-09-30 03:32 UTC): the history was "ready" with only the config eras (Byron..Alonzo) on a
     // Mithril-bootstrapped node and the forged block got era tag 5; the known history is the floor.
-    const era = tip ? eraIndexAt(hfc, BigInt(tip.slot), tableEra - 1) + 1 : tableEra; // ledger era = HFC index + 1
+    const era = pqCfg.enabled ? 8 : tip ? eraIndexAt(hfc, BigInt(tip.slot), tableEra - 1) + 1 : tableEra; // ledger era = HFC index + 1
     const node = nodeAdapter({
         network, era, genesis,
         genesisParentHash: String((config as any).genesisBlockHash ?? ""),
@@ -62,13 +65,20 @@ export async function startBlockProducer(config: GerolamoConfig): Promise<BlockP
         const inbound = (inb.clientList ?? []).filter((c) => c.chainSyncSlot != null).map((c) => c.peer);
         return { inbound, duplex: inb.duplexPullers ?? [], publicReachable: inb.publicReachable ? inb.publicReachable.ok : null };
     };
+    if (pqCfg.enabled) {
+        const pqProducer = new PqBlockProducer(pc, node, pqCfg);
+        producer = pqProducer;
+        getEquivocationDetector().setSelfPoolId(pqProducer.poolId);
+        await pqProducer.start();
+        logger.info(`PQ block producer started for pool ${pqProducer.poolId}`);
+        return pqProducer;
+    }
     producer = new BlockProducer(pc, node);
     getEquivocationDetector().setSelfPoolId(producer.poolId); // equivocations with our own key are flagged
     await producer.start();
     logger.info(`Block producer started for pool ${producer.poolId}`);
     return producer;
 }
-
 function epochOf(network: ReturnType<typeof normalizeEpochNetwork>, slot: bigint): number {
     const { epochForSlot } = require("../utils/epochFromSlotCalculations") as typeof import("../utils/epochFromSlotCalculations");
     return Number(epochForSlot(slot, network));

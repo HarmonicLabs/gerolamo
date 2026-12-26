@@ -1,0 +1,71 @@
+{
+  "epochLength": 20000,
+  "activeSlotsCoeff": 0.1,
+  "slotLength": 1,
+  "securityParam": 100,
+  "genDelegs": {},
+  "initialFunds": {
+    "00813c32c92aad21770ff8001de0918f598df8c06775f77f8e8839d2a0074a515f7f32bf31a4f41c7417a8136e8152bfb42f06d71b389a6896": 900000000000,
+    "609783be7d3c54f11377966dfabc9284cd6c32fca1cd42ef0a4f1cc45b": 900000000000
+  },
+  "maxKESEvolutions": 62,
+  "maxLovelaceSupply": 2000000000000,
+  "networkId": "Testnet",
+  "networkMagic": 42,
+  "protocolParams": {
+    "a0": 0,
+    "decentralisationParam": 0,
+    "eMax": 18,
+    "extraEntropy": {
+      "tag": "NeutralNonce"
+    },
+    "keyDeposit": 0,
+    "maxBlockBodySize": 262144,
+    "maxBlockHeaderSize": 49152,
+    "maxTxSize": 65536,
+    "minFeeA": 44,
+    "minFeeB": 155381,
+    "minPoolCost": 0,
+    "minUTxOValue": 0,
+    "nOpt": 100,
+    "poolDeposit": 0,
+    "protocolVersion": {
+      "major": 12,
+      "minor": 0
+    },
+    "rho": 0.1,
+    "tau": 0.1
+  },
+  "slotsPerKESPeriod": 129600,
+  "staking": {
+    "pools": {
+      "1a75319f0bd796b40415173f05e256a7bcaafc1519101f637725ce6b": {
+        "cost": 0,
+        "margin": 0,
+        "metadata": null,
+        "owners": [],
+        "pledge": 0,
+        "publicKey": "1a75319f0bd796b40415173f05e256a7bcaafc1519101f637725ce6b",
+        "relays": [],
+        "rewardAccount": {
+          "credential": {
+            "key hash": "074a515f7f32bf31a4f41c7417a8136e8152bfb42f06d71b389a6896"
+          },
+          "network": "Testnet"
+        },
+        "vrf": "e440c4f74331777a0ae809419a708b2a46caee30a000aa32f1e846bd05d8e9f0"
+      }
+    },
+    "stake": {
+      "074a515f7f32bf31a4f41c7417a8136e8152bfb42f06d71b389a6896": "1a75319f0bd796b40415173f05e256a7bcaafc1519101f637725ce6b"
+    }
+  },
+  "systemStart": "2026-12-25T18:16:13Z",
+  "updateQuorum": 2,
+  "pqCrypto": {
+    "enabled": true,
+    "kes": "hashed-compact-sum6-fn-dsa-512",
+    "opcertReuse": true,
+    "vrfParamsSeed": "461a5483000a7a9110466226afe422efce9342610d7d92b80ecc761b8a49a86b"
+  }
+}

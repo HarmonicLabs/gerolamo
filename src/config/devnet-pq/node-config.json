@@ -1,0 +1,53 @@
+{
+  "Protocol": "Cardano",
+  "ByronGenesisFile": "byron-genesis.json",
+  "ByronGenesisHash": "78b616a6d4a84a47d0a2d2181d86b9cb9b4628202fe90093b2af3188d0b5e3a7",
+  "ShelleyGenesisFile": "shelley-genesis.json",
+  "ShelleyGenesisHash": "df86257c8486c5a87b5fa0043faae2dd6fb67ccfa9c68d419bab33ce8870e687",
+  "AlonzoGenesisFile": "alonzo-genesis.json",
+  "AlonzoGenesisHash": "5b03f5cbf272f2c36a5fbf070168f1aec5af1b2dc1ac09e1819c43d1b56cbdfb",
+  "ConwayGenesisFile": "conway-genesis.json",
+  "ConwayGenesisHash": "69521fa3561ea74272c8644e957f82487c000ea1c90e6dfa66763dbb5143be8e",
+  "DijkstraGenesisFile": "dijkstra-genesis.json",
+  "DijkstraGenesisHash": "56c06ff0f668c584fc54fa3cee92dd5e121b67696924ac3b01b5aec9ecf95b78",
+  "ApplicationName": "cardano-sl",
+  "ApplicationVersion": 1,
+  "MaxKnownMajorProtocolVersion": 12,
+  "LastKnownBlockVersion-Alt": 0,
+  "LastKnownBlockVersion-Major": 12,
+  "LastKnownBlockVersion-Minor": 0,
+  "TestShelleyHardForkAtEpoch": 0,
+  "TestAllegraHardForkAtEpoch": 0,
+  "TestMaryHardForkAtEpoch": 0,
+  "TestAlonzoHardForkAtEpoch": 0,
+  "TestBabbageHardForkAtEpoch": 0,
+  "TestConwayHardForkAtEpoch": 0,
+  "TestDijkstraHardForkAtEpoch": 0,
+  "ExperimentalHardForksEnabled": true,
+  "ExperimentalProtocolsEnabled": true,
+  "RequiresNetworkMagic": "RequiresMagic",
+  "minSeverity": "Info",
+  "defaultBackends": [
+    "KatipBK"
+  ],
+  "defaultScribes": [
+    [
+      "StdoutSK",
+      "stdout"
+    ]
+  ],
+  "setupBackends": [
+    "KatipBK"
+  ],
+  "setupScribes": [
+    {
+      "scFormat": "ScJson",
+      "scKind": "StdoutSK",
+      "scName": "stdout",
+      "scRotation": null
+    }
+  ],
+  "TurnOnLogMetrics": true,
+  "TurnOnLogging": true,
+  "TracingVerbosity": "NormalVerbosity"
+}

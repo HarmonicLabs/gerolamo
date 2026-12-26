@@ -67,6 +67,8 @@ export interface ShelleyGenesisLike {
     activeSlotsCoeff: number;
     slotsPerKESPeriod: number;
     maxKESEvolutions: number;
+    /** Optional fallbacks used at epoch 0 / genesis-start networks. */
+    protocolParams?: { protocolVersion?: { major?: number; minor?: number }; maxBlockBodySize?: number };
 }
 
 /** What the producer needs from the node; the real one is the orchestrator + DB, tests pass fakes. */
@@ -862,7 +864,8 @@ export function nodeAdapter(opts: {
         },
         async maxBlockBodySize(epoch) {
             const raw = await readEpochParamsRaw(epoch);
-            return Number(raw?.max_block_size ?? raw?.max_block_body_size ?? 90_112);
+            const gmax = (opts.genesis as unknown as { protocolParams?: { maxBlockBodySize?: number } })?.protocolParams?.maxBlockBodySize;
+            return Number(raw?.max_block_size ?? raw?.max_block_body_size ?? gmax ?? 90_112);
         },
         async lastOnChainOpcertCounter(poolId) {
             const s = await opcertCounterState(poolId);

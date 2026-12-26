@@ -120,6 +120,14 @@ Implemented `src/pq/header.ts`:
 - Synced D5 files to VM 106 `/home/bakon/gerolamo-pq`; `src/config/quantum-dingo/config.json` gains a `producer` block (pool keys under `~/.hermes/profiles/don-harmonic-cardano-developer/quantum-dingo/pool/`, `kesSkeyFile` = `kes.seed`, `stateFile` = `.live/qd-relay/producer-state.json`, **`headerProtocolVersion: { major: 12, minor: 42 }`** — the Gerolamo .42 badge).
 - Systemd restarted: log `PQ block producer: pool 2a54bf9a7331b251…, VRF 0b7f6536a73deeda…, opcert counter 0 period 0` / `PQ block producer started for pool 2a54bf9a…4645`; node healthy on `:3040`; N2N `:3011`. Local forge test with `protocolVersion 12.42` decodes compact header, pool hash `2a54…`, `verifyPqHeaderCrypto` ok. At epoch 8 active stake 1,000,007.505951 tADA (~0.099 % share, f 0.05) first QD block is expected on the order of ~5.5 h; producer is live (`dryRun:false`).
 
+### QD block-propagation fix (2026-12-26 23:10 UTC)
+- First QD forge: block 34985 at slot 732453, hash `e23540a4…`, 23,776 B (compact **intro**) with `12.42`. **Orphaned**: relay-1 had competing block at slot 732477 (hash `985aeca3…`) at the same height; relay-2 was disconnected at forge time.
+- Root causes fixed:
+  1. QD config omitted `relayStore: "chunks"`: N2N duplex ChainSync host served an **empty SQLite store** (`IntersectFound origin tip origin#0`), so relay-2 never received headers. Set `relayStore: "chunks"` (the node already writes chunks in `.live/qd-relay/db`; SQLite `blocks`/`immutable_blocks` empty). Relay-2 immediately pulled real headers/tip.
+  2. `peerGovernor.enabled=false` legacy path only replenished topology when `hotList.length===0`; relay-1 stayed hot while relay-2 churn-reset after ~10 s, leaving relay-2 absent for up to an hour. `initLegacyHotFirst` now redials disconnected local-root/bootstrap peers 500 ms after terminate plus a 5 s missing-peer monitor (dedupe by `peerKey`/`dialing`).
+- Live proof after restart: logs show relay-2 resets at 23:10:13 / 23:10:25 / 23:10:36 / 23:10:47 / 23:10:58 and reconnects 1–2 s later; relay-1 still verifier; `/metrics` `inbound.duplexPullers` sampled 12×/12 s = `["relay-2.quantum-dingo.uplc.dev:3001"]` every sample. Focused network suite: **186 pass / 1 skip / 0 fail** (1813 expects, 49 files); `tsc --noEmit` clean.
+- Next leader slot should now propagate through relay-2's live duplex pull and land with header protocol `12.42`.
+
 ## Next action
 Delegation to `pool19f2tlxnnxxe9rp6qqvfk8eq70rl60vn6eanaxa2xcpry2dmtxyq` is **CONFIRMED** on-chain (tx `9a0b19b0…2f1a5`, block 25566 / slot 540521, epoch 6 → effective **epoch 8**; pool live/active stake stays 0 until then; `declared_pledge` 0 from the registration cert). Next: **Phase P pure-TS primitives** (workers failed provider-unresponsive); QD producer is LIVE (watch for first block with header version 12.42); QD pledge activates epoch 9 (2026-12-27 08:56:32 UTC).
 

@@ -58,5 +58,6 @@
       "major": 12,
       "minor": 42
     }
-  }
+  },
+  "relayStore": "chunks"
 }

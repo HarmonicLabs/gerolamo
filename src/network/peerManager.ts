@@ -1482,8 +1482,12 @@ export async function initPeerManager(config: GerolamoConfig): Promise<void> {
 async function initLegacyHotFirst(config: GerolamoConfig): Promise<void> {
     const bootstrapList: PeerClient[] = [];
     const hotList: PeerClient[] = [];
+    const dialing = new Set<string>();
 
     async function addHot(host: string, port: number | bigint): Promise<void> {
+        const key = peerKey(host, port);
+        if (dialing.has(key) || hotList.some((p) => p.peerKey === key)) return;
+        dialing.add(key);
         try {
             const peer = new PeerClient(
                 host,
@@ -1494,6 +1498,9 @@ async function initLegacyHotFirst(config: GerolamoConfig): Promise<void> {
                     unregisterClient(pKey, peerId);
                     const idx = hotList.findIndex((p) => p.peerKey === pKey);
                     if (idx >= 0) hotList.splice(idx, 1);
+                    // Remotes demote/close idle duplex connections within ~10 s; a forged block stays
+                    // local until one pulls again, so redial this local root promptly.
+                    setTimeout(() => { void addHot(host, port); }, 500).unref?.();
                 },
             );
             await peer.handShakePeer();
@@ -1506,30 +1513,21 @@ async function initLegacyHotFirst(config: GerolamoConfig): Promise<void> {
             logger.debug(`Legacy hot peer ${peer.peerKey}`);
         } catch (error) {
             logger.error(`Legacy addPeer failed ${host}:${port}`, error);
+        } finally {
+            dialing.delete(key);
         }
     }
 
-    for (const ap of topology.bootstrapPeers ?? []) {
-        if (ap.kind !== "srv") await addHot(ap.host, ap.port);
-    }
-    for (const root of topology.localRoots) {
-        for (const ap of root.accessPoints) {
-            if (ap.kind !== "srv") await addHot(ap.host, ap.port);
-        }
-    }
+    const roots = [
+        ...(topology.bootstrapPeers ?? []).filter((ap) => ap.kind !== "srv"),
+        ...topology.localRoots.flatMap((root) => root.accessPoints.filter((ap) => ap.kind !== "srv")),
+    ];
+    for (const ap of roots) void addHot(ap.host, ap.port);
 
-    monitorInterval = setInterval(async () => {
-        if (hotList.length > 0) return;
-        logger.warn("Legacy: no hot peers — replenishing topology");
-        for (const ap of topology.bootstrapPeers ?? []) {
-            if (ap.kind !== "srv") await addHot(ap.host, ap.port);
-        }
-        for (const root of topology.localRoots) {
-            for (const ap of root.accessPoints) {
-                if (ap.kind !== "srv") await addHot(ap.host, ap.port);
-            }
-        }
-    }, 30_000);
+    monitorInterval = setInterval(() => {
+        if (hotList.length === 0) logger.warn("Legacy: no hot peers — replenishing topology");
+        for (const ap of roots) if (!dialing.has(peerKey(ap.host, ap.port))) void addHot(ap.host, ap.port);
+    }, 5_000);
 
     void bootstrapList;
 }

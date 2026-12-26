@@ -47,5 +47,16 @@
   },
   "ExperimentalHardForksEnabled": true,
   "experimentalHardForksEnabled": true,
-  "ledgerSqlWrites": false
+  "ledgerSqlWrites": false,
+  "producer": {
+    "coldVkeyFile": "/home/bakon/.hermes/profiles/don-harmonic-cardano-developer/quantum-dingo/pool/cold.vkey",
+    "kesSkeyFile": "/home/bakon/.hermes/profiles/don-harmonic-cardano-developer/quantum-dingo/pool/kes.seed",
+    "vrfSkeyFile": "/home/bakon/.hermes/profiles/don-harmonic-cardano-developer/quantum-dingo/pool/vrf.skey",
+    "opcertFile": "/home/bakon/.hermes/profiles/don-harmonic-cardano-developer/quantum-dingo/pool/node.cert",
+    "stateFile": ".live/qd-relay/producer-state.json",
+    "headerProtocolVersion": {
+      "major": 12,
+      "minor": 42
+    }
+  }
 }

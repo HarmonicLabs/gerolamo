@@ -38,6 +38,8 @@ export interface PqPoolRegistrationArgs {
     readonly stakeDeposit?: bigint;
     readonly cost?: bigint;
     readonly pledge?: bigint;
+    /** true for a re-registration of an existing pool: no stake registration cert and no new deposits. */
+    readonly poolUpdate?: boolean;
     readonly margin?: readonly [bigint, bigint];
     readonly relays?: CborArray[];
 }
@@ -71,8 +73,9 @@ export interface PqPoolRegistrationTx {
 
 export function buildPqPoolRegistrationTx(args: PqPoolRegistrationArgs): PqPoolRegistrationTx {
     const fee = args.fee ?? 1_000_000n;
-    const poolDeposit = args.poolDeposit ?? 500_000_000n;
-    const stakeDeposit = args.stakeDeposit ?? 2_000_000n;
+    const update = args.poolUpdate === true;
+    const poolDeposit = update ? 0n : (args.poolDeposit ?? 500_000_000n);
+    const stakeDeposit = update ? 0n : (args.stakeDeposit ?? 2_000_000n);
     const cost = args.cost ?? 340_000_000n;
     const pledge = args.pledge ?? 0n;
     const [mNum, mDen] = args.margin ?? [1n, 100n];
@@ -98,6 +101,7 @@ export function buildPqPoolRegistrationTx(args: PqPoolRegistrationArgs): PqPoolR
         new CborArray(args.relays ?? []),
         new CborSimple(null), // metadata slot is always present (Dijkstra pool_params must have 9 fields)
     ]);
+    const certs = update ? [poolReg] : [stakeReg, poolReg];
     const body = new CborMap([
         { k: new CborUInt(0), v: setOf([new CborArray([new CborBytes(args.input.txHash), new CborUInt(args.input.index)])]) },
         {
@@ -110,7 +114,7 @@ export function buildPqPoolRegistrationTx(args: PqPoolRegistrationArgs): PqPoolR
             ]),
         },
         { k: new CborUInt(2), v: new CborUInt(fee) },
-        { k: new CborUInt(4), v: setOf([stakeReg, poolReg]) },
+        { k: new CborUInt(4), v: setOf(certs) },
     ]);
     const bodyBytes = Cbor.encode(body);
     const bodyHash = new Uint8Array(blake2b_256(bodyBytes));

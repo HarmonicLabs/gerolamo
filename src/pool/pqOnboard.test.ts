@@ -77,6 +77,36 @@ describe("PQ pool onboarding", () => {
         Cbor.parse(tx.txBytes); // well-formed CBOR
     });
 
+    test("pool update re-registration carries pledge and no stake cert or deposits", () => {
+        const vrfParamsSeed = fill(32, 0x42);
+        const pool = generatePqPoolKeys(vrfParamsSeed, { coldSeed: fill(32, 0x22), vrfSeed: fill(32, 0x33), kesSeed: fill(32, 0x11) });
+        const paySeed = fill(32, 0x51), stakeSeed = fill(32, 0x52);
+        const payObj = encodeObject(CIP_ALG_ID.ML_DSA_44, OBJ_KIND.PUBLIC_KEY, mlDsa44.publicKey(paySeed));
+        const stakeObj = encodeObject(CIP_ALG_ID.ML_DSA_44, OBJ_KIND.PUBLIC_KEY, mlDsa44.publicKey(stakeSeed));
+        const payHash = new Uint8Array(blake2b_224(payObj)), stakeHash = new Uint8Array(blake2b_224(stakeObj));
+        const addressBytes = baseAddressBytes(0, payHash, stakeHash);
+        const tx = buildPqPoolRegistrationTx({
+            pool: { cold: pool.cold, vrfVkeyObj: pool.vrfVkeyObj },
+            wallet: { payment: { seed: paySeed, vkeyObj: payObj }, stake: { seed: stakeSeed, vkeyObj: stakeObj }, addressBytes },
+            input: { txHash: fill(32, 0x77), index: 1, lovelace: 8_491_012_853n },
+            fee: 1_000_000n,
+            pledge: 1_000_000_000n,
+            poolUpdate: true,
+        });
+        expect(tx.changeLovelace).toBe(8_490_012_853n);
+        const b = tx.txBytes, top = items(b, 0), body = top[0]!;
+        const certs = setItems(b, mapGet(b, body, 4)!);
+        expect(certs.length).toBe(1);
+        const cf = items(b, certs[0]!);
+        expect(numAt(b, cf[0]!)).toBe(3);
+        expect(cf.length).toBe(10);
+        expect(intAt(b, cf[3]!)).toBe(1_000_000_000n);
+        expect(intAt(b, cf[4]!)).toBe(340_000_000n);
+        const txFacts = txFactsOfCbor(b, 8);
+        expect(txFacts.certs.filter((c) => c.tag === 3).length).toBe(1);
+        expect(txFacts.certs.filter((c) => c.tag === 7).length).toBe(0);
+    });
+
     test("writePqPoolKeys round-trips through the Bursa PQ envelope loaders", () => {
         const dir = mkdtempSync(join(tmpdir(), "pqkeys-"));
         try {

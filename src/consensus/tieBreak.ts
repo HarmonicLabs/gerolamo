@@ -121,3 +121,22 @@ export function preferByTieBreak(a: TieBreakInfo, b: TieBreakInfo, flavor: VrfTi
     if (r.switch) return "b";
     return r.ord > 0 ? "a" : "equal";
 }
+
+/**
+ * Does a competing peer header beat our tip enough to give up our chain and follow it?
+ * Only when the candidate chain is strictly preferable: longer, or of equal length and the
+ * era's Praos tie-break prefers it (comparePraos: a RestrictedVRFTiebreaker slot gap wider
+ * than 5 arms no VRF compare, so "no preference" keeps our chain). Unknown heights (no
+ * blockNo in either header) keep the legacy follow=true behaviour.
+ */
+export function competitorBeatsTip(
+    flavor: VrfTiebreakerFlavor | null,
+    ours: TieBreakInfo,
+    cand: TieBreakInfo,
+): boolean {
+    if (ours.blockNo == null || cand.blockNo == null) return true;
+    if (cand.blockNo > ours.blockNo) return true;
+    if (cand.blockNo < ours.blockNo) return false;
+    if (flavor === null) return true;
+    return comparePraos(flavor, ours, cand).switch;
+}

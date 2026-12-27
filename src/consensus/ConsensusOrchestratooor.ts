@@ -9,7 +9,7 @@ import { getSelectedTipHash, rollbackSelectedTip, setSelectedTipHash, tipHashes 
 import { prevHashOf } from "../storage/volatileStore";
 import { locateHeader } from "../storage/chunkFormat";
 import * as blockReads from "../storage/blockReads";
-import { comparePraos, preferByTieBreak, tieBreakInfoOf, vrfFlavorForEra } from "./tieBreak";
+import { comparePraos, competitorBeatsTip, preferByTieBreak, tieBreakInfoOf, vrfFlavorForEra } from "./tieBreak";
 import { getLedgerStore, ledgerAbortRange, ledgerAfterRange, ledgerBeginBlock, ledgerBoundaryPrune, ledgerGovReads, ledgerReturnStashedAvvm, ledgerStoreBroken, ledgerCommitBlock, ledgerDualVerify, ledgerFlushDiffs, ledgerRollbackTo, ledgerStoreMode } from "../ledger/nodeLedgerStore";
 import { sql } from "../sql";
 import { SerializedMutationQueue } from "./SerializedMutationQueue";
@@ -2540,10 +2540,24 @@ export class ConsensusOrchestrator {
                         // minutes). Follow the peer's chain now; if ours wins, its headers come back.
                         const tip = await getChainTip();
                         if (tip && tip.hashHex.toLowerCase() !== prevHex && parsedHeader.slot >= tip.slot) { // ≥: a competing block in the SAME slot as our tip is a fork too (bug 127)
-                            logger.warn(`Primary ${peerKey}: header at slot ${parsedHeader.slot} forks from ${prevHex.slice(0, 12)}… below our tip ${tip.hashHex.slice(0, 12)}…@${tip.slot} (a competing block at our height); restarting its ChainSync to follow the peer's chain`);
-                            this.lastAccepted = null;
-                            void peer.restartChainSync("fork below our tip", 3_000);
-                            return;
+                            // Compare the Praos tie-break before giving up our tip (2026-12-27 16:55 UTC,
+                            // Quantum Dingo: block 38642@806308 was dropped for 70b39c96@806314, a 6-slot
+                            // gap where the Conway/Dijkstra restricted tie-break arms no VRF compare — no
+                            // preference keeps our chain). Follow the peer only when strictly preferable.
+                            const tipRaw = await this.rawHeaderOf(tip.hashHex);
+                            const ours = tipRaw ? tieBreakInfoOf(tipRaw) : null;
+                            const cand = tieBreakInfoOf(parsedHeader.rawHeaderBytes);
+                            const flavor = vrfFlavorForEra(Math.max(0, parsedHeader.era - 1));
+                            if (!ours || !cand || competitorBeatsTip(flavor, ours, cand)) {
+                                logger.warn(`Primary ${peerKey}: header at slot ${parsedHeader.slot} forks from ${prevHex.slice(0, 12)}… below our tip ${tip.hashHex.slice(0, 12)}…@${tip.slot} (a competing block at our height); restarting its ChainSync to follow the peer's chain`);
+                                this.lastAccepted = null;
+                                void peer.restartChainSync("fork below our tip", 3_000);
+                                return;
+                            }
+                            // No preference (or ours preferred): keep our chain and drop this header.
+                            this.profile.add("hdr.late.drop", parsed.length - i);
+                            logger.info(`Primary ${peerKey}: competing header at slot ${parsedHeader.slot} (hash ${headerHashHex.slice(0, 12)}…) does not beat our tip ${tip.hashHex.slice(0, 12)}…@${tip.slot} block ${tip.blockNumber} (Praos tie-break: no preference or ours preferred); keeping our chain`);
+                            continue;
                         }
                     }
                     if (farAhead || this.pendingHeaders.has(prevHex) || await this.isAlreadyApplied(prevHex)) {

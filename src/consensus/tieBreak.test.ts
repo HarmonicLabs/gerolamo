@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { blake2b_256 } from "@harmoniclabs/crypto";
 import fixture from "./__fixtures__/slot-battle-123773790.json";
 import race from "./__fixtures__/restricted-vrf-race-123973034.json";
-import { CONWAY_RESTRICTED_VRF, UNRESTRICTED_VRF, comparePraos, preferByTieBreak, tieBreakInfoOf, vrfFlavorForEra } from "./tieBreak";
+import { CONWAY_RESTRICTED_VRF, UNRESTRICTED_VRF, comparePraos, competitorBeatsTip, preferByTieBreak, tieBreakInfoOf, vrfFlavorForEra } from "./tieBreak";
 
 const bytes = (h: string) => Uint8Array.from(Buffer.from(h, "hex"));
 
@@ -66,5 +66,20 @@ describe("Praos tie-break", () => {
         expect(comparePraos(CONWAY_RESTRICTED_VRF, dead, kept)).toEqual({ switch: false, ord: 0 }); // holding the dead block: no reason to switch
         expect(comparePraos(CONWAY_RESTRICTED_VRF, kept, dead)).toEqual({ switch: false, ord: 0 }); // holding the kept block: keep it
         expect(comparePraos(UNRESTRICTED_VRF, kept, dead).switch).toBe(true); // what the pre-Conway rule (and our old code) would do
+    });
+
+    test("a competing header at our tip's height is followed only when strictly preferable (QD 806308 vs 806314)", () => {
+        const lowVrf = new Uint8Array(64), highVrf = new Uint8Array(64).fill(9);
+        const ours = { issuer: "aa", opcertCounter: 1n, vrfOutput: highVrf, slot: 806308n, blockNo: 38642n };
+        const cand = { issuer: "bb", opcertCounter: 1n, vrfOutput: lowVrf, slot: 806314n, blockNo: 38642n };
+        // 6 slots apart in Conway/Dijkstra: VRF comparison not armed → no preference → keep ours.
+        expect(competitorBeatsTip(CONWAY_RESTRICTED_VRF, ours, cand)).toBe(false);
+        // Within the 5-slot window a lower VRF output does beat ours.
+        expect(competitorBeatsTip(CONWAY_RESTRICTED_VRF, ours, { ...cand, slot: 806313n })).toBe(true);
+        // A longer candidate chain always wins, a shorter one never.
+        expect(competitorBeatsTip(CONWAY_RESTRICTED_VRF, ours, { ...cand, blockNo: 38643n })).toBe(true);
+        expect(competitorBeatsTip(CONWAY_RESTRICTED_VRF, ours, { ...cand, blockNo: 38641n })).toBe(false);
+        // Unknown heights keep the legacy follow (true).
+        expect(competitorBeatsTip(CONWAY_RESTRICTED_VRF, { ...ours, blockNo: undefined }, cand)).toBe(true);
     });
 });

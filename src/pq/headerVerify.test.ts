@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { blake2b_256 } from "@harmoniclabs/crypto";
 import { Cbor } from "@harmoniclabs/cbor";
-import { LOCAL_ALG_ID, OBJ_KIND } from "./alg";
+import { LOCAL_ALG_ID, CIP_ALG_ID, OBJ_KIND } from "./alg";
 import { encodeObject } from "./object";
 import { pqGenerateColdKey, pqKesSignObject, pqSignOpcert } from "./opcert";
 import { lav128fs } from "./schemes/lav";
+import { mlDsa44 } from "./schemes/ml_dsa";
 import { sum6KesFndsa512 } from "./schemes/sum6kes";
+import { opcertSigningBytes } from "../pool/keystore";
 import { decodePqHeaderBody, encodePqHeaderBody, type PqHeader } from "./header";
 import {
     pqLeaderValue,
@@ -119,6 +121,25 @@ describe("PQ header crypto verification", () => {
         const evolved: PqHeader = { ...header, kesSignature: pqKesSignObject(KES_CFG, KES_SEED, 1, bodyBytes) };
         expect(pqVerifyKes(KES_CFG, bodyBytes, evolved, 40n, SLOTS_PER_KES_PERIOD, MAX_KES_EVOLUTIONS)).toBe(true);
         expect(pqVerifyKes(KES_CFG, bodyBytes, evolved, SLOT, SLOTS_PER_KES_PERIOD, MAX_KES_EVOLUTIONS)).toBe(false);
+    });
+
+    test("an ML-DSA-44 cold key opcert verifies (Quantum Dingo block 37,321 case)", () => {
+        const coldSeed = fill(0x55);
+        const vkeyObj = encodeObject(CIP_ALG_ID.ML_DSA_44, OBJ_KIND.PUBLIC_KEY, mlDsa44.publicKey(coldSeed));
+        const kesVkey = sum6KesFndsa512.publicKey(KES_SEED);
+        const opcert = {
+            kesPubKey: kesVkey,
+            sequenceNumber: 0n,
+            kesPeriod: OP_CERT_PERIOD,
+            signature: encodeObject(
+                CIP_ALG_ID.ML_DSA_44,
+                OBJ_KIND.SIGNATURE,
+                mlDsa44.sign(coldSeed, opcertSigningBytes(kesVkey, 0n, OP_CERT_PERIOD)),
+            ),
+        };
+        expect(pqVerifyOpcertSig(vkeyObj, opcert)).toBe(true);
+        const otherVkey = encodeObject(CIP_ALG_ID.ML_DSA_44, OBJ_KIND.PUBLIC_KEY, mlDsa44.publicKey(fill(0x66)));
+        expect(pqVerifyOpcertSig(otherVkey, opcert)).toBe(false);
     });
 
     test("leader value is BLAKE2b-256('L' || 128-byte output)", () => {

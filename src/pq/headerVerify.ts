@@ -4,19 +4,21 @@
  * `ledger/verify_block.go` (verifyPQVrf), `ledger/verify_opcert.go`
  * (verifyOpCertSignaturePQ), `ledger/verify_kes.go` (verifyKesComponentsPQ).
  *
- * Gate on: the issuer and the opcert signature are CIP-0206 signature objects
- * (FN-DSA-512 here), the VRF is a LaV-128-FS certificate under the genesis seed
- * with a 128-byte output, the KES signature is the gate's 0xF101/0xF102 object
- * and the hot KES root stays raw 32 bytes. Anything malformed fails closed.
+ * Gate on: the issuer and the opcert signature are CIP-0206 signature objects of
+ * any signature scheme the cold key uses (FN-DSA-512 or ML-DSA-44, like
+ * gouroboros `VerifyOpCertSignatureWithConfig`), the VRF is a LaV-128-FS
+ * certificate under the genesis seed with a 128-byte output, the KES signature
+ * is the gate's 0xF101/0xF102 object and the hot KES root stays raw 32 bytes.
+ * Anything malformed fails closed.
  */
 import { blake2b_224, blake2b_256 } from "@harmoniclabs/crypto";
 import { LOCAL_ALG_ID, OBJ_KIND } from "./alg";
 import type { PQConfig } from "./config";
 import { decodeAs } from "./object";
 import { pqKesVerifyObject } from "./opcert";
-import { fnDsa512 } from "./schemes/fn_dsa";
 import { lav128fs } from "./schemes/lav";
 import { opcertSigningBytes } from "../pool/keystore";
+import { verifyPqWitnessObject } from "./witnessVerify";
 import type { PqHeader, PqHeaderBody, PqOpCert } from "./header";
 
 /** CPraos leader value: BLAKE2b-256("L" || LaV output) — same rule as the 64-byte classical output. */
@@ -43,20 +45,14 @@ export function pqVerifyVrf(
     }
 }
 
-/** Cold-key signature over the operational certificate (`OpCertSignableBytes`), FN-DSA-512 objects. */
+/** Cold-key signature over the operational certificate (`OpCertSignableBytes`), any CIP-0206 signature scheme. */
 export function pqVerifyOpcertSig(issuerPubKey: Uint8Array, opCert: PqOpCert): boolean {
-    try {
-        if (opCert.signature === null) return false;
-        const pk = decodeAs(issuerPubKey, LOCAL_ALG_ID.FN_DSA_512, OBJ_KIND.PUBLIC_KEY).body;
-        const sig = decodeAs(opCert.signature, LOCAL_ALG_ID.FN_DSA_512, OBJ_KIND.SIGNATURE).body;
-        return fnDsa512.verify(
-            pk,
-            opcertSigningBytes(opCert.kesPubKey, opCert.sequenceNumber, opCert.kesPeriod),
-            sig,
-        );
-    } catch {
-        return false;
-    }
+    if (opCert.signature === null) return false;
+    return verifyPqWitnessObject(
+        issuerPubKey,
+        opCert.signature,
+        opcertSigningBytes(opCert.kesPubKey, opCert.sequenceNumber, opCert.kesPeriod),
+    );
 }
 
 export interface PqOpcertAuthResult {

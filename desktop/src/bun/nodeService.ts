@@ -216,6 +216,7 @@ export async function startNode(input: Partial<InstanceConfig>): Promise<{
     }
 
     const aot = resolveAotInstall(config.network);
+    const lmdbLib = process.env.GEROLAMO_ANDROID_LIBDIR ? join(process.env.GEROLAMO_ANDROID_LIBDIR, "liblmdb.so") : null;
     let plan: SpawnPlan;
     if (aot) {
       // Packaged AOT sidecar: no repo or Bun needed to run the node.
@@ -229,6 +230,7 @@ export async function startNode(input: Partial<InstanceConfig>): Promise<{
         dbPath: config.dbPath,
         n2cSocket: config.n2cSocket,
         configPath: join(config.instanceDir, "config.json"),
+        lmdbLib,
       });
     } else {
       const detected = await detectInstallation(config.repoPath);
@@ -243,6 +245,7 @@ export async function startNode(input: Partial<InstanceConfig>): Promise<{
         dbPath: config.dbPath,
         n2cSocket: config.n2cSocket,
         configPath: join(config.instanceDir, "config.json"),
+        lmdbLib,
       });
     }
 

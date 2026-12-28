@@ -13,6 +13,8 @@ export type NodeSpawnInput = {
   aotBinary?: string | null;
   /** cwd for the AOT binary: must contain src/config/<network>/config.json. */
   aotConfigRoot?: string | null;
+  /** Android ships liblmdb.so beside the binary (no system liblmdb). */
+  lmdbLib?: string | null;
 };
 
 export type SpawnPlan = {
@@ -30,6 +32,7 @@ export function buildNodeSpawn(input: NodeSpawnInput): SpawnPlan {
   if (input.n2cSocket) argv.push("--n2c-socket", assertAbsPath(input.n2cSocket, "n2cSocket"));
   else argv.push("--no-n2c");
   if (input.configPath) argv.push("--config", assertAbsPath(input.configPath, "configPath"));
+  if (input.lmdbLib) argv.push("--lmdb-lib", assertAbsPath(input.lmdbLib, "lmdbLib"));
   const cwd = aot ? assertAbsPath(input.aotConfigRoot ?? "", "aotConfigRoot") : input.repoRoot;
   return { argv, cwd, env: {} };
 }

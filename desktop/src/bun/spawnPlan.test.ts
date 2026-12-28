@@ -30,6 +30,21 @@ describe("buildNodeSpawn", () => {
     expect(plan.env).toEqual({});
   });
 
+  test("Android passes --lmdb-lib from the bundled native library dir", () => {
+    const plan = buildNodeSpawn({
+      bunPath: "",
+      repoRoot: "",
+      aotBinary: "/app/lib/arm64-v8a/libgerolamo.so",
+      aotConfigRoot: "/data/user/0/app/files/root",
+      network: "preview",
+      port: 3030,
+      dbPath: "/data/user/0/app/files/gerolamo.db",
+      lmdbLib: "/app/lib/arm64-v8a/liblmdb.so",
+    });
+    expect(plan.argv).toContain("--lmdb-lib");
+    expect(plan.argv[plan.argv.indexOf("--lmdb-lib") + 1]).toBe("/app/lib/arm64-v8a/liblmdb.so");
+  });
+
   test("AOT binary without a config root is rejected", () => {
     expect(() =>
       buildNodeSpawn({

@@ -4,6 +4,12 @@ import { dirname, isAbsolute, join } from "node:path";
 
 export const DATA_ROOT = join(homedir(), ".local", "share", "gerolamo");
 
+/** Android shell extracts config/ui into a writable root and sets this. */
+export function androidRoot(): string | null {
+  const r = process.env.GEROLAMO_ANDROID_ROOT;
+  return r && r.trim() ? r : null;
+}
+
 export function assertAbsPath(p: string, label = "path"): string {
   if (!p || typeof p !== "string" || !p.trim()) {
     throw new Error(`${label} required`);

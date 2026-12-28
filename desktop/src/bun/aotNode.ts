@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { resolveRepoRoot } from "./paths";
+import { androidRoot, resolveRepoRoot } from "./paths";
 
 export type AotInstall = { binary: string; configRoot: string };
 
@@ -30,6 +30,11 @@ function findAot(dir: string, network: string): AotInstall | null {
  * Returns null when only the JIT source path is available.
  */
 export function resolveAotInstall(network: string): AotInstall | null {
+    const android = androidRoot();
+    if (android) {
+        if (configRootAt(android, network)) return { binary: process.execPath, configRoot: android };
+        return null;
+    }
     let dir = import.meta.dir;
     for (let i = 0; i < 10; i++) {
         const found = findAot(dir, network);

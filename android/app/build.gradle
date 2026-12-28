@@ -1,0 +1,33 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace "dev.harmoniclabs.gerolamo"
+    compileSdk 36
+
+    defaultConfig {
+        applicationId "dev.harmoniclabs.gerolamo"
+        minSdkVersion 26
+        targetSdkVersion 35
+        versionCode 1
+        versionName "0.0.1"
+    }
+
+    // libgerolamo.so is the Bun-compiled Gerolamo (node + shell) and liblmdb.so
+    // its ledger library; Android must extract them so the binary is executable.
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

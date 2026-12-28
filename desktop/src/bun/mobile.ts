@@ -6,6 +6,7 @@
  */
 import { join, normalize } from "node:path";
 import { createHandlers } from "./handlers";
+import { hydrate } from "./nodeService";
 import { androidRoot } from "./paths";
 
 export const NODE_COMMANDS = new Set([
@@ -62,5 +63,15 @@ export async function runMobileShell() {
     },
   });
   console.log(`[mobile] shell on http://127.0.0.1:${server.port} root=${root}`);
+  // Same as the Electrobun side: a node that was running when the app was
+  // force-stopped comes back up on the next launch.
+  if (process.env.GEROLAMO_ANDROID_NO_AUTOSTART !== "1") {
+    try {
+      const ids = await hydrate();
+      if (ids.length) console.log(`[mobile] autostarted ${ids.join(", ")}`);
+    } catch (e) {
+      console.error("[mobile] hydrate", e);
+    }
+  }
   return server;
 }

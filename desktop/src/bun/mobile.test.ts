@@ -10,6 +10,7 @@ describe("android shell server", () => {
     writeFileSync(join(root, "ui", "index.html"), "<h1>gerolamo ui</h1>");
     process.env.GEROLAMO_ANDROID_ROOT = root;
     process.env.GEROLAMO_ANDROID_PORT = "13099";
+    process.env.GEROLAMO_ANDROID_NO_AUTOSTART = "1";
     process.env.HOME = join(root, "home");
     const { runMobileShell } = await import("./mobile");
     const server = await runMobileShell();

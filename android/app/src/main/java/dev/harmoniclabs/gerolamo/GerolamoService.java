@@ -72,8 +72,9 @@ public class GerolamoService extends Service {
             home.mkdirs();
             tmp.mkdirs();
 
-            int versionCode = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+            long versionCode = getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime;
             File marker = new File(root, ".version");
+            // lastUpdateTime changes on every install, so a new APK always ships its fresh UI/config bundle.
             if (!marker.exists() || !String.valueOf(versionCode).equals(readText(marker))) {
                 deleteTree(root);
                 root.mkdirs();

@@ -2,12 +2,17 @@ package dev.harmoniclabs.gerolamo;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Insets;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.View;
+import android.view.WindowInsets;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 
 /** Full-screen WebView over the Electrobun UI served by the local shell (port 3080). */
 public class MainActivity extends Activity {
@@ -24,7 +29,19 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         web.setWebViewClient(new WebViewClient());
-        setContentView(web);
+        // targetSdk 35+ draws edge-to-edge behind the status bar and nav bar:
+        // pad a wrapper (WebView ignores its own padding) by the system-bar insets.
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0xFF0B0F13);
+        root.addView(web);
+        root.setOnApplyWindowInsetsListener((View v, WindowInsets insets) -> {
+            if (Build.VERSION.SDK_INT >= 30) {
+                Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            }
+            return insets;
+        });
+        setContentView(root);
         startForegroundService(new Intent(this, GerolamoService.class));
         waitForShell();
     }

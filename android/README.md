@@ -15,11 +15,19 @@ One APK runs the Gerolamo node and the Electrobun UI on Android, no desktop and 
 - **RPC handlers**: `desktop/src/bun/handlers.ts` is shared by the Electrobun side
   (`index.ts`) and the Android shell, so both surfaces expose the same methods.
 - **Native side** (`android/app`): `GerolamoService` (foreground service) unpacks
-  `assets/root.zip` (built UI + `src/config/**`) into app files, then execs
-  `libgerolamo.so` from `nativeLibraryDir` with `HOME`/`GEROLAMO_ANDROID_ROOT`/
-  `GEROLAMO_ANDROID_LIBDIR`. `MainActivity` is a WebView that waits for port 3080 and loads
-  the UI. `liblmdb.so` (NDK build of LMDB 0.9.33, `-DMDB_USE_ROBUST=0` because bionic has no
+  `assets/root.zip` (built UI + `src/config/**`) into app files (re-extracted whenever the
+  installed APK changes, via `lastUpdateTime`), then execs `libgerolamo.so` from
+  `nativeLibraryDir` with `HOME`/`GEROLAMO_ANDROID_ROOT`/`GEROLAMO_ANDROID_LIBDIR`.
+  `MainActivity` is a WebView wrapped in a FrameLayout padded by the system-bar insets
+  (targetSdk 35 draws edge-to-edge) that waits for port 3080 and loads the UI.
+  `liblmdb.so` (NDK build of LMDB 0.9.33, `-DMDB_USE_ROBUST=0` because bionic has no
   robust mutexes) sits beside it and is passed to the node with `--lmdb-lib`.
+- **Lifecycle**: the shell's `hydrate()` autostarts a node that was running when the app
+  was killed (same as the Electrobun side). `GEROLAMO_ANDROID_NO_AUTOSTART=1` disables it
+  (tests).
+- **Phone layout**: `desktop/src/mainview/Index.css` `@media (max-width: 767px)` turns the
+  desktop sidebar into a horizontally scrollable bottom tab bar, wraps the header and drops
+  the main padding to 12 px. The same bundle still renders the desktop layout at >= 768 px.
 - **Build outputs** are not committed: `jniLibs/`, `assets/`, `app/build/`.
 
 ## Build

@@ -221,6 +221,64 @@ select option, select optgroup {
 }
 [data-tooltip]:hover::after { opacity: 1; transform: translateY(0); }
 
+/* Phone (<= 767px): the desktop sidebar becomes a bottom tab bar, the header
+   wraps, and the content column gets the full width + bottom nav clearance. */
+@media (max-width: 767px) {
+  html, body { overflow-x: hidden; }
+  .app-shell { flex-direction: column; height: 100dvh; }
+  .app-shell .app-sidebar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 50;
+    width: 100%;
+    height: auto;
+    flex-direction: row;
+    border-right: 0;
+    border-top: 1px solid var(--color-border);
+    background: rgba(19, 25, 32, 0.98);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  /* brand + footer blocks only make sense on the desktop sidebar */
+  .app-shell .app-sidebar > div { display: none; }
+  .app-shell .app-sidebar > nav {
+    flex: 1;
+    width: 100%;
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 6px 8px;
+    gap: 4px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .app-shell .app-sidebar > nav::-webkit-scrollbar { display: none; }
+  .app-shell .app-sidebar > nav button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    height: 40px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+  /* active tab marker: move from left edge to the bottom edge */
+  .app-shell .app-sidebar > nav button > div {
+    left: 12px;
+    right: 12px;
+    top: auto;
+    bottom: -6px;
+    width: auto;
+    height: 2px;
+    border-radius: 2px;
+  }
+  .app-shell .app-header { height: auto; min-height: 48px; flex-wrap: wrap; padding: 8px 12px; row-gap: 6px; }
+  .app-shell .app-header h1 { margin-right: auto; }
+  .app-shell .app-header-actions { margin-left: 0; }
+  .app-shell .app-header-status { margin-left: 0; width: 100%; gap: 10px; flex-wrap: wrap; }
+  .app-shell .app-main-inner { padding: 12px 12px calc(72px + env(safe-area-inset-bottom)); }
+  .first-run-card { padding: 1.25rem; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pulse-live, .pulse-live-green, .shimmer-bar, .stagger > * { animation: none; }
 }

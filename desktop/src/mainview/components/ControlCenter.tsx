@@ -585,8 +585,8 @@ const ControlCenter: Component = () => {
   const base = () => gerolamoHttpBase(port());
 
   return (
-    <div class="flex h-screen bg-mesh bg-grid-subtle text-text">
-      <aside class="flex flex-col h-screen border-r border-border bg-bg-raised/95 shrink-0 w-56 overflow-hidden">
+    <div class="app-shell flex h-screen bg-mesh bg-grid-subtle text-text">
+      <aside class="app-sidebar flex flex-col h-screen border-r border-border bg-bg-raised/95 shrink-0 w-56 overflow-hidden">
         <div class="flex items-center h-14 px-4 border-b border-border gap-2">
           <img src="./gerolamo-logo.svg" alt="" class="h-8 w-8 rounded-md bg-white object-contain p-0.5" />
           <span class="font-mono text-[16px] font-bold tracking-wider text-accent text-glow-strong select-none">
@@ -633,11 +633,11 @@ const ControlCenter: Component = () => {
       </aside>
 
       <div class="flex flex-1 flex-col min-w-0">
-        <header class="relative z-40 flex items-center h-12 shrink-0 border-b border-border bg-bg-card/90 px-5">
+        <header class="app-header relative z-40 flex items-center h-12 shrink-0 border-b border-border bg-bg-card/90 px-5">
           <div class="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-accent/20 to-transparent" />
           <h1 class="text-[15px] font-semibold text-text tracking-tight">{pageTitle()}</h1>
           <Show when={page() === "overview"}>
-            <div class="ml-4 flex items-center gap-2">
+            <div class="app-header-actions ml-4 flex items-center gap-2">
               <span data-tooltip={blockedBecause("startNode") ?? "Spawn the node for this instance."}>
                 <button onClick={() => void handleStart()} disabled={busy() || nodeRunning() || !!blockedBecause("startNode")} class={btnPrimary}>
                   {busy() && !nodeRunning() ? "Starting…" : "Start"}
@@ -650,7 +650,7 @@ const ControlCenter: Component = () => {
               </span>
             </div>
           </Show>
-          <div class="ml-auto flex items-center gap-4">
+          <div class="app-header-status ml-auto flex items-center gap-4">
             <div class="flex items-center gap-2">
               <div
                 class={cn(
@@ -677,7 +677,7 @@ const ControlCenter: Component = () => {
         </header>
 
         <main class="flex-1 min-h-0 overflow-y-auto">
-          <div class="mx-auto max-w-[1400px] px-6 py-6 space-y-6">
+          <div class="app-main-inner mx-auto max-w-[1400px] px-6 py-6 space-y-6">
             <Show when={errorMsg()}>
               <div class="glass-card-accent p-3 text-sm text-accent">{errorMsg()}</div>
             </Show>

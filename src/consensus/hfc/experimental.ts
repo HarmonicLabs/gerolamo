@@ -14,7 +14,9 @@ import { settings } from "../../config/settings";
 let override: boolean | null = null;
 
 export function experimentalHardForksEnabled(): boolean {
-    return override ?? settings().experimentalHardForks === true;
+    // cardano-node 12: Dijkstra (protocol 12) is reachable with ExperimentalHardForksEnabled unset/false;
+    // Gerolamo keeps the flag only as an explicit Gerolamo-side off switch (--no-experimental-hard-forks).
+    return override ?? settings().experimentalHardForks ?? true;
 }
 
 export function setExperimentalHardForks(on: boolean): void {

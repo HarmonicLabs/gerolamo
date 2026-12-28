@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { Cbor, CborArray, CborBytes, CborMap, CborSimple, CborUInt } from "@harmoniclabs/cbor";
 import { blake2b_256 } from "@harmoniclabs/crypto";
@@ -30,15 +30,24 @@ const wrap8 = (b: Uint8Array) => { const o = new Uint8Array(b.length + 2); o[0] 
 const musashiConfig = { networkMagic: 164, shelleyGenesisFile: FIX("musashi-shelley-genesis.json") };
 
 afterEach(() => setExperimentalHardForks(false));
+beforeEach(() => setExperimentalHardForks(true));
 
 describe("ExperimentalHardForksEnabled (bug 421)", () => {
-    test("off by default: Conway is the last reachable era and its successor never comes", () => {
+    test("node 12: Dijkstra is reachable by default even with the flag off", () => {
+        setExperimentalHardForks(false);
         expect(experimentalHardForksEnabled()).toBe(false);
         expect(lastReachableEra()).toBe(6);
-        expect(triggersFrom({}, "preview")[7]).toEqual({ kind: "never" });
+        expect(triggersFrom({ ExperimentalHardForksEnabled: false }, "preview")[7]).toEqual({ kind: "never" });
         expect(eraIndexAt(null, 10_000_000n, 7)).toBe(6);
     });
+    test("default (flag unset): Dijkstra trigger is protocol version 12", () => {
+        setExperimentalHardForks(true);
+        expect(lastReachableEra()).toBe(7);
+        expect(triggersFrom({}, "preview")[7]).toEqual({ kind: "version", major: 12 });
+        expect(eraIndexAt(null, 10_000_000n, 7)).toBe(7);
+    });
     test("the cardano-node key turns Dijkstra on: protocol 12 triggers it", () => {
+        setExperimentalHardForks(false);
         const t = triggersFrom({ ExperimentalHardForksEnabled: true }, "preview");
         expect(t[6]).toEqual({ kind: "version", major: 9 });
         expect(t[7]).toEqual({ kind: "version", major: 12 });
@@ -50,7 +59,9 @@ describe("ExperimentalHardForksEnabled (bug 421)", () => {
 
 describe("Dijkstra headers (bug 425)", () => {
     test("ChainSync: an era-7 header is ignored without the switch and parsed with it", async () => {
+        setExperimentalHardForks(true);
         const rf = localRollForwardMessage(wrap8(blockBytes));
+        setExperimentalHardForks(false);
         expect(rf.era).toBe(8);
         expect(await headerParser(rf.bytes)).toBeNull();
         setExperimentalHardForks(true);

@@ -35,7 +35,8 @@ Install: `adb install -r dist/gerolamo-android.apk`.
 
 ## Notes / limits
 
-- The APK contains both ABI binaries (~170 MB universal); `ABIS=arm64-v8a` halves it.
+- The APK contains both ABI binaries stored uncompressed (~256 MB universal; `ABIS=arm64-v8a`
+  for a ~170 MB phones-only APK).
 - Workers (`new Worker(new URL("./x.ts", import.meta.url))`) are shipped as pre-bundled
   `--asset` files named after the worker (`explorerWorker.ts`, ...) because in a
   `bun build --compile --target ...` binary `$bunfs/root/<worker>.ts` only resolves when the

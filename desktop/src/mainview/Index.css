@@ -221,8 +221,9 @@ select option, select optgroup {
 }
 [data-tooltip]:hover::after { opacity: 1; transform: translateY(0); }
 
-/* Phone (<= 767px): the desktop sidebar becomes a bottom tab bar, the header
-   wraps, and the content column gets the full width + bottom nav clearance. */
+/* Phone (<= 767px): the desktop sidebar becomes a 2-row bottom tab bar (all 7
+   destinations visible, no horizontal scroll), the header wraps, cards get a
+   tighter padding and the content column gets bottom clearance. */
 @media (max-width: 767px) {
   html, body { overflow-x: hidden; }
   .app-shell { flex-direction: column; height: 100dvh; }
@@ -237,36 +238,38 @@ select option, select optgroup {
     flex-direction: row;
     border-right: 0;
     border-top: 1px solid var(--color-border);
-    background: rgba(19, 25, 32, 0.98);
-    padding-bottom: env(safe-area-inset-bottom);
+    background: #0e141a;
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.45);
+    /* the Android shell already pads the WebView by the system bars */
+    padding-bottom: 0;
   }
+  /* the flex column wrapper must shrink so its <main> can scroll */
+  .app-shell > div { min-height: 0; }
   /* brand + footer blocks only make sense on the desktop sidebar */
   .app-shell .app-sidebar > div { display: none; }
   .app-shell .app-sidebar > nav {
     flex: 1;
     width: 100%;
-    flex-direction: row;
-    overflow-x: auto;
-    overflow-y: hidden;
-    padding: 6px 8px;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 4px;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
+    padding: 6px;
   }
-  .app-shell .app-sidebar > nav::-webkit-scrollbar { display: none; }
   .app-shell .app-sidebar > nav button {
-    flex: 0 0 auto;
+    justify-content: center;
+    height: 36px;
+    padding: 0 2px;
+    font-size: 11px;
     white-space: nowrap;
-    height: 40px;
-    padding: 0 10px;
-    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
-  /* active tab marker: move from left edge to the bottom edge */
+  /* active tab marker: bottom edge of the button */
   .app-shell .app-sidebar > nav button > div {
-    left: 12px;
-    right: 12px;
+    left: 6px;
+    right: 6px;
     top: auto;
-    bottom: -6px;
+    bottom: 0;
     width: auto;
     height: 2px;
     border-radius: 2px;
@@ -274,9 +277,42 @@ select option, select optgroup {
   .app-shell .app-header { height: auto; min-height: 48px; flex-wrap: wrap; padding: 8px 12px; row-gap: 6px; }
   .app-shell .app-header h1 { margin-right: auto; }
   .app-shell .app-header-actions { margin-left: 0; }
+  .app-shell .app-header-actions button { min-height: 34px; padding-left: 14px; padding-right: 14px; }
   .app-shell .app-header-status { margin-left: 0; width: 100%; gap: 10px; flex-wrap: wrap; }
-  .app-shell .app-main-inner { padding: 12px 12px calc(72px + env(safe-area-inset-bottom)); }
+  .app-shell .app-main-inner { padding: 12px 12px 104px; }
+  .app-shell .glass-card, .app-shell .glass-card-accent { padding: 14px; }
+  .app-shell main button { min-height: 34px; }
   .first-run-card { padding: 1.25rem; }
+
+  /* overview: let status badges wrap instead of clipping the last pill */
+  .app-shell .ov-head { flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+  .app-shell .ov-head > span { width: 100%; }
+  .app-shell .ov-pills { flex-wrap: wrap; gap: 6px 8px; }
+  .app-shell .ov-progress { gap: 12px; }
+  .app-shell .ov-progress svg { width: 76px; height: 76px; flex: 0 0 76px; }
+
+  /* config: stack the attach row, 2-col action grid with full-width delete */
+  .app-shell .cfg-attach { flex-direction: column; align-items: stretch; gap: 6px; }
+  .app-shell .cfg-attach input { width: 100%; }
+  .app-shell .cfg-attach button { width: 100%; }
+  .app-shell .cfg-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .app-shell .cfg-actions > span { display: block; }
+  .app-shell .cfg-actions button { width: 100%; }
+  .app-shell .cfg-actions > button:last-child { grid-column: 1 / -1; }
+
+  /* mithril: action grid */
+  .app-shell .action-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .app-shell .action-grid > span { display: block; }
+  .app-shell .action-grid button { width: 100%; padding-left: 8px; padding-right: 8px; white-space: normal; }
+  .app-shell .action-grid > button:last-child { grid-column: 1 / -1; }
+
+  /* transactions header rows wrap */
+  .app-shell .tx-head { flex-wrap: wrap; gap: 4px; }
+
+  /* docs markdown: tables scroll instead of overflowing the card */
+  .app-shell .kb-prose { overflow-wrap: anywhere; }
+  .app-shell .kb-prose table { display: block; overflow-x: auto; white-space: nowrap; }
+  .app-shell .kb-prose img { max-width: 100%; height: auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -22,7 +22,7 @@ export const Stat: Component<StatProps> = (props) => {
       <span class="text-[11px] uppercase tracking-[0.08em] text-text-dim font-medium">{props.label}</span>
       <span
         class={cn(
-          "font-mono font-bold leading-none tabular-nums",
+          "font-mono font-bold leading-none tabular-nums max-w-full break-all",
           sz() === "sm" && "text-[16px]",
           sz() === "md" && "text-[22px]",
           sz() === "lg" && "text-[32px]",
@@ -35,7 +35,7 @@ export const Stat: Component<StatProps> = (props) => {
       >
         {typeof props.value === "number" ? props.value.toLocaleString() : props.value}
       </span>
-      {props.sub && <span class="text-[11px] text-text-muted">{props.sub}</span>}
+      {props.sub && <span class="text-[11px] text-text-muted max-w-full break-words">{props.sub}</span>}
     </div>
   );
 };

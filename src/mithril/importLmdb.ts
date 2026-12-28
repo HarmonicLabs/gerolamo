@@ -34,7 +34,28 @@ export async function importUtxoToLmdb(opts: ImportLmdbUtxoOptions): Promise<Imp
     const batchSize = opts.batchSize ?? 50_000;
     let batch: Array<Parameters<UtxoWrites["put"]>[0]> = [];
     const errorsShown: string[] = [];
-    const flush = () => { const rows = batch; batch = []; st.applyDirectSync(() => { for (const r of rows) w.put(r); }); result.inserted += rows.length; };
+    const flush = () => {
+        const rows = batch; batch = [];
+        try {
+            st.applyDirectSync(() => { for (const r of rows) w.put(r); });
+            result.inserted += rows.length;
+        } catch (e) {
+            // One pathological row used to abort the whole 50k batch (LMDB key limits, bad metadata).
+            // Retry row by row so the rest of the batch lands and only the bad row is counted.
+            log(`import-utxo batch failed (${rows.length} rows): ${(e as Error)?.message ?? e}; retrying row by row`);
+            for (const r of rows) {
+                try {
+                    st.applyDirectSync(() => { w.put(r); });
+                    result.inserted++;
+                } catch (e2) {
+                    result.errors++;
+                    const msg = `ref ${r.utxo_ref} addr ${r.address?.length ?? 0}B: ${(e2 as Error)?.message ?? e2}`;
+                    if (errorsShown.length < 20) errorsShown.push(msg);
+                    log(`import-utxo error: ${msg}`);
+                }
+            }
+        }
+    };
     streamTablesFile(opts.tablesPath, (key, val, index) => {
         result.entries++;
         const dec = decodeUtxoEntry(key, val);
@@ -164,6 +185,7 @@ export async function importStateToLmdb(opts: ImportLmdbStateOptions): Promise<I
             if (s.gov.committee) for (const [cold, expiry] of s.gov.committee.members) { const h = hotOf(cold); g.putCommittee(ccKey(cold), { expiresEpoch: expiry, hot: h.hot, resigned: h.resigned }); count("gov_committee", 1); }
             for (const [cold, a] of s.committeeState) { g.putCommitteeAuth(ccKey(cold), { hot: "hot" in a ? ccKey(typedHex(a.hot)) : null, resigned: "hot" in a ? 0 : 1 }); count("gov_committee_auth", 1); }
             const pending = { epoch: E, ratified: s.gov.pulsing.enacted, expired: s.gov.pulsing.expired };
+            g.putConstitutionAnchor({ url: s.gov.constitution.anchor.url, hash: s.gov.constitution.anchor.hash });
             g.putState({ credSchema: 1, thrNum: Number(s.gov.committee?.thresholdNum ?? 0n), thrDen: Number(s.gov.committee?.thresholdDen ?? 1n), constitutionHash: s.gov.constitution.anchor.hash, constitutionScript: s.gov.constitution.script ?? null, noConfidence: s.gov.committee ? 0 : 1, prevPP: s.gov.roots.pparams ?? null, prevHF: s.gov.roots.hardFork ?? null, prevCC: s.gov.roots.committee ?? null, prevCons: s.gov.roots.constitution ?? null, seededEpoch: E, dormantEpochs: s.dormantEpochs, pending: JSON.stringify(pending) });
             count("gov_state", 1);
             const ratified = new Set(s.gov.pulsing.enacted);

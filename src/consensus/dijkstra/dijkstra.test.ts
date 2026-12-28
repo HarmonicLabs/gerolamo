@@ -34,12 +34,18 @@ afterEach(() => setExperimentalHardForks(false));
 beforeEach(() => setExperimentalHardForks(true));
 
 describe("ExperimentalHardForksEnabled (bug 421)", () => {
-    test("off by default: Conway is the last reachable era and its successor never comes", () => {
+    test("node 12: Dijkstra is reachable by default even with the flag off", () => {
         setExperimentalHardForks(false);
         expect(experimentalHardForksEnabled()).toBe(false);
         expect(lastReachableEra()).toBe(6);
-        expect(triggersFrom({}, "preview")[7]).toEqual({ kind: "never" });
+        expect(triggersFrom({ ExperimentalHardForksEnabled: false }, "preview")[7]).toEqual({ kind: "never" });
         expect(eraIndexAt(null, 10_000_000n, 7)).toBe(6);
+    });
+    test("default (flag unset): Dijkstra trigger is protocol version 12", () => {
+        setExperimentalHardForks(true);
+        expect(lastReachableEra()).toBe(7);
+        expect(triggersFrom({}, "preview")[7]).toEqual({ kind: "version", major: 12 });
+        expect(eraIndexAt(null, 10_000_000n, 7)).toBe(7);
     });
     test("the cardano-node key turns Dijkstra on: protocol 12 triggers it", () => {
         setExperimentalHardForks(false);

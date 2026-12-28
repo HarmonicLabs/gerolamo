@@ -68,5 +68,7 @@
     },
     "shelleyGenesisHash": "363498d1024f84bb39d3fa9593ce391483cb40d479b87233f868d6e57c3a400d",
     "alonzoGenesisFile": "./src/config/preview/alonzo-genesis.json",
-    "conwayGenesisFile": "./src/config/preview/conway-genesis.json"
+    "conwayGenesisFile": "./src/config/preview/conway-genesis.json",
+    "dijkstraGenesisFile": "./src/config/preview/dijkstra-genesis.json",
+    "dijkstraGenesisHash": "f1d98b8cc0e1f7bbd628c5cb5f7accf8f3c6496027d4d71e5d85374cbdd15ee3"
 }

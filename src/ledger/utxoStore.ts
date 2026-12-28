@@ -13,6 +13,7 @@
  *
  * A UTxO reference is the string `txid:index` everywhere else in the node; keys are built from it.
  */
+import { blake2b_256 } from "@harmoniclabs/crypto";
 import type { LedgerStore, LedgerView } from "./LedgerStore";
 import { DB_IDX, indexKeysOf, refKeyOfIndexKey, utxoIndexEnabled } from "./utxoIndex";
 
@@ -77,10 +78,30 @@ export function decodeRow(utxoRef: string, b: Uint8Array): UtxoRecord {
     return { utxo_ref: utxoRef, tx_out: dec.decode(b.subarray(o)), tx_hash: flags & 16 ? th : null, address: flags & 1 ? address : null, lovelace: flags & 2 ? lovelace.toString() : null, reference_script_hash: flags & 4 ? rs : null, stake_key: flags & 8 ? sk : null };
 }
 
-function addrKey(address: string, key: Uint8Array): Uint8Array {
+/** LMDB keys are capped at 511 bytes; a Byron address with large attributes can exceed it (mainnet has
+ * 5 292-char addresses). Long addresses are keyed by 0xFF ‖ blake2b_256(address); bech32/base58 addresses
+ * never start with 0xFF, so the two forms cannot collide. */
+const LMDB_MAX_KEY = 511;
+/** addr ‖ 0x00 ‖ txid(32) ‖ index(2) must fit; leave 35 bytes for the separator and ref key. */
+const ADDR_KEY_MAX = LMDB_MAX_KEY - 1 - 34;
+
+/** Address prefix for utxo_addr: legacy addr ‖ 0x00, or 0xFF ‖ hash for addresses too long for an LMDB key. */
+export function addrPrefixBytes(address: string): Uint8Array {
     const a = enc.encode(address);
-    const out = new Uint8Array(a.length + 1 + key.length);
-    out.set(a, 0); out[a.length] = 0; out.set(key, a.length + 1);
+    if (a.length <= ADDR_KEY_MAX) {
+        const out = new Uint8Array(a.length + 1);
+        out.set(a, 0); out[a.length] = 0;
+        return out;
+    }
+    const out = new Uint8Array(1 + 32);
+    out[0] = 0xff; out.set(blake2b_256(a), 1);
+    return out;
+}
+
+function addrKey(address: string, key: Uint8Array): Uint8Array {
+    const prefix = addrPrefixBytes(address);
+    const out = new Uint8Array(prefix.length + key.length);
+    out.set(prefix, 0); out.set(key, prefix.length);
     return out;
 }
 function rsKey(rsHex: string, key: Uint8Array): Uint8Array {
@@ -154,7 +175,7 @@ export class UtxoReads {
     }
 
     byAddress(address: string, limit?: number): UtxoRecord[] {
-        const prefix = new Uint8Array(enc.encode(address).length + 1); prefix.set(enc.encode(address)); prefix[prefix.length - 1] = 0;
+        const prefix = addrPrefixBytes(address);
         const out: UtxoRecord[] = [];
         for (const [k] of this.s.range(DB_ADDR, prefix, { limit })) {
             const ref = keyRef(k.subarray(prefix.length));
@@ -166,8 +187,7 @@ export class UtxoReads {
 
     /** Output keys (txid ‖ index) at an exact address, ascending. */
     addressRefKeys(address: string, limit?: number): Uint8Array[] {
-        const a = enc.encode(address);
-        const prefix = new Uint8Array(a.length + 1); prefix.set(a);
+        const prefix = addrPrefixBytes(address);
         const out: Uint8Array[] = [];
         for (const [k] of this.s.range(DB_ADDR, prefix, { limit })) out.push(k.subarray(prefix.length));
         return out;

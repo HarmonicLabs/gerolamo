@@ -282,7 +282,7 @@ export function dijkstraGenesisRaw(g: any, prevCostModels: any): Record<string, 
     set("peras_target_committee_size", g.perasTargetCommitteeSize);
     set("peras_bootstrap_round", g.perasBootstrapRound);
     set("peras_quorum_threshold_safety_margin", g.perasQuorumThresholdSafetyMargin);
-    set("ref_inputs_cost_per_multi_asset_policy", g.refInputsCostPerMultiAssetPolicy);
+    set("ref_inputs_cost_per_multi_asset_policy", g.refInputsCostPerMultiAssetByte ?? g.refInputsCostPerMultiAssetPolicy);
     set("ref_inputs_cost_per_datum_byte", g.refInputsCostPerDatumByte);
     if (g.plutusV4CostModel) out.cost_models = { ...(prevCostModels ?? {}), PlutusV4: g.plutusV4CostModel };
     return out;

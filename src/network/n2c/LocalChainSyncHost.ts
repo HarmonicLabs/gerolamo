@@ -73,8 +73,8 @@ export class LocalChainSyncHost {
         this.chainDb.off("fork");
     }
 
-    private send(msg: { toCbor: () => { toBuffer: () => Uint8Array } }): void {
-        this.mplexer.send(msg.toCbor().toBuffer(), {
+    private send(msg: { toCborBytes(): Uint8Array }): void {
+        this.mplexer.send(msg.toCborBytes(), {
             hasAgency: false, // responder direction (the 0x8000 bit on the wire): a client rejects replies on its own initiator side (cardano-cli, 2026-09-14)
             protocol: PROTO,
         });

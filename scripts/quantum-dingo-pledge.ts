@@ -13,6 +13,7 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { blake2b_224, blake2b_256 } from "@harmoniclabs/crypto";
+import { CborArray, CborBytes, CborSimple, CborUInt } from "@harmoniclabs/cbor";
 import { toHex } from "@harmoniclabs/uint8array-utils";
 import { bech32Encode } from "../src/db/stakeCred";
 import { bech32Decode } from "../src/pool/operator";
@@ -27,7 +28,20 @@ const argVal = (flag: string): string | undefined => {
 };
 const API = argVal("--api") ?? "http://192.168.1.192:3040/api/v0";
 const PLEDGE = BigInt(argVal("--pledge") ?? "1000000000"); // 1,000 tADA
+const RELAY = argVal("--relay"); // IPv4 relay(s) to register, e.g. 63.45.33.80:3011 (comma separated)
 if (PLEDGE <= 0n) throw new Error("pledge must be > 0");
+function relayCbor(spec: string): CborArray {
+    const i = spec.lastIndexOf(":");
+    const host = i > 0 ? spec.slice(0, i) : "";
+    const port = Number(i > 0 ? spec.slice(i + 1) : "");
+    const parts = host.split(".").map(Number);
+    if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255) || !Number.isInteger(port) || port <= 0 || port > 65535) {
+        throw new Error(`bad --relay ${spec} (want IPv4:port)`);
+    }
+    // Shelley StakePoolRelay: [0, port, ipv4, ipv6 / null] (single host address)
+    return new CborArray([new CborUInt(0), new CborUInt(port), new CborBytes(Uint8Array.from(parts)), new CborSimple(null)]);
+}
+const relays = RELAY ? RELAY.split(",").map(relayCbor) : undefined;
 const FEE = 1_000_000n;
 const ROOT = join(import.meta.dir, "..");
 const PROFILE = join(homedir(), ".hermes/profiles/don-harmonic-cardano-developer/quantum-dingo");
@@ -69,13 +83,14 @@ const tx = buildPqPoolRegistrationTx({
     poolUpdate: true,
     cost: 340_000_000n,
     margin: [1n, 100n],
+    relays,
 });
 mkdirSync(join(ROOT, "logs"), { recursive: true });
 const txHex = toHex(tx.txBytes);
 const mempoolHex = toHex(tx.mempoolBytes);
 writeFileSync(join(ROOT, "logs/qd-pool-pledge.hex"), txHex + "\n");
 writeFileSync(join(ROOT, "logs/qd-pool-pledge.mempool.hex"), mempoolHex + "\n");
-writeFileSync(join(ROOT, "logs/qd-pool-pledge.json"), JSON.stringify({ poolId, poolHash: toHex(poolHash), txId: toHex(tx.txId), input: utxoRef, pledge: PLEDGE.toString(), fee: FEE.toString(), changeLovelace: tx.changeLovelace.toString(), size: tx.txBytes.length }, null, 1));
+writeFileSync(join(ROOT, "logs/qd-pool-pledge.json"), JSON.stringify({ poolId, poolHash: toHex(poolHash), txId: toHex(tx.txId), input: utxoRef, pledge: PLEDGE.toString(), relays: RELAY ?? null, fee: FEE.toString(), changeLovelace: tx.changeLovelace.toString(), size: tx.txBytes.length }, null, 1));
 console.log("tx id", toHex(tx.txId), "size", tx.txBytes.length, "change", tx.changeLovelace.toString());
 
 if (args.includes("--submit")) {

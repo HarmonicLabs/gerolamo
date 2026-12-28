@@ -89,9 +89,24 @@ function timeoutMsFor(method: string): number {
   return 15_000;
 }
 
+async function httpSendRequest(method: string, params: any): Promise<any> {
+  const res = await fetch(new URL("rpc", w.location.href).toString(), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ method, params }),
+  });
+  const msg = await res.json().catch(() => null);
+  if (!msg || msg.success === false) throw rpcResponseError(msg ?? {});
+  return msg.payload;
+}
+
 function sendRequest(method: string, params: any): Promise<any> {
   const br = getBridge();
   if (!br) {
+    // Android shell serves the same handlers over POST /rpc on the page origin.
+    if (w.location?.protocol === "http:" || w.location?.protocol === "https:") {
+      return httpSendRequest(method, params);
+    }
     return Promise.reject(new Error("[rpc] No Electrobun bridge available yet"));
   }
   const id = `r${nextId++}_${Date.now()}`;

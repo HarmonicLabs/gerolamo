@@ -216,7 +216,7 @@ describe("BlockProducer mempool culprits", () => {
         expect(txs.length).toBe(2);
         const node = fakeNode(clock, 300n, adopted);
         const inner = node.adopt;
-        node.mempoolTxs = async () => txs.map((t) => ({ hash: new Uint8Array(blake2b_256(t)), bytes: t }));
+        node.mempoolSnapshot = async () => txs.map((t) => ({ hash: new Uint8Array(blake2b_256(t)), bytes: t }));
         node.dropFromMempool = async (hashes) => { for (const h of hashes) dropped.push(Buffer.from(h).toString("hex")); };
         node.adopt = async (bytes) => {
             // our rules: the second transaction is stale → the whole body is rejected, naming it
@@ -246,7 +246,7 @@ describe("BlockProducer forge fallback", () => {
         const node = fakeNode(clock, 300n, adopted);
         const inner = node.adopt;
         let rejected = 0;
-        node.mempoolTxs = async () => txs.map((t) => ({ hash: new Uint8Array(blake2b_256(t)), bytes: t }));
+        node.mempoolSnapshot = async () => txs.map((t) => ({ hash: new Uint8Array(blake2b_256(t)), bytes: t }));
         node.dropFromMempool = async () => {};
         node.adopt = async (bytes) => {
             // our rules keep finding a bad transaction at index 1 as long as any transaction is in the body
@@ -265,16 +265,33 @@ describe("BlockProducer forge fallback", () => {
         rmSync(dir, { recursive: true, force: true });
     }, 60_000);
 
-    test("txSanity results keep stale transactions out of the first attempt", async () => {
+    test("without a validating mempool snapshot the producer forges an empty block and never reads mempoolTxs", async () => {
+        const dir = mkdtempSync(join(tmpdir(), "gerolamo-producer-"));
+        const clock = { now: slotStartMs(FIRST, "preview") + 100 };
+        const adopted: Uint8Array[] = [];
+        const node = fakeNode(clock, 300n, adopted);
+        node.mempoolTxs = async () => { throw new Error("mempoolTxs must not be read: no unvalidated fallback"); };
+        node.txSanity = async () => { throw new Error("txSanity must not run without a validating snapshot"); };
+        const producer = new BlockProducer(keyFiles(dir), node);
+        await producer.start(); await producer.ready; producer.stop();
+        const first = [...(producer as any).leaderSlots.keys()].map(BigInt).sort((a: bigint, b: bigint) => (a < b ? -1 : 1))[0]!;
+        clock.now = slotStartMs(first, "preview") + 200;
+        await (producer as any).onSlot(first, clock.now);
+        expect(adopted.length).toBe(1);
+        expect(txCountOf(adopted[0]!)).toBe(0);
+        rmSync(dir, { recursive: true, force: true });
+    }, 60_000);
+
+    test("the validating mempool's snapshot for the slot supplies the block transactions", async () => {
         const dir = mkdtempSync(join(tmpdir(), "gerolamo-producer-"));
         const clock = { now: slotStartMs(FIRST, "preview") + 100 };
         const adopted: Uint8Array[] = [];
         const txs = (await fixtureTxs()).slice(0, 2);
         const node = fakeNode(clock, 300n, adopted);
-        node.mempoolTxs = async () => txs.map((t) => ({ hash: new Uint8Array(blake2b_256(t)), bytes: t }));
-        node.txSanity = async (list) => [list[1]!.hash]; // the second one expired
-        const dropped: string[] = [];
-        node.dropFromMempool = async (hashes) => { for (const h of hashes) dropped.push(Buffer.from(h).toString("hex")); };
+        node.mempoolTxs = async () => { throw new Error("mempoolTxs must not be read when a snapshot exists"); };
+        node.txSanity = async () => { throw new Error("txSanity must not run on a validated snapshot"); };
+        // the snapshot already dropped the stale second transaction
+        node.mempoolSnapshot = async () => [{ hash: new Uint8Array(blake2b_256(txs[0]!)), bytes: txs[0]! }];
         const producer = new BlockProducer(keyFiles(dir), node);
         await producer.start(); await producer.ready; producer.stop();
         const first = [...(producer as any).leaderSlots.keys()].map(BigInt).sort((a: bigint, b: bigint) => (a < b ? -1 : 1))[0]!;
@@ -282,7 +299,6 @@ describe("BlockProducer forge fallback", () => {
         await (producer as any).onSlot(first, clock.now);
         expect(adopted.length).toBe(1);
         expect(txCountOf(adopted[0]!)).toBe(1);
-        expect(dropped).toContain(Buffer.from(blake2b_256(txs[1]!)).toString("hex"));
         rmSync(dir, { recursive: true, force: true });
     }, 60_000);
 

@@ -2,15 +2,16 @@ import { settings } from "../config/settings";
 import type { BlockWitnessResult, HeaderValidationResult } from "./workers/validationJob";
 import type { TicknResult } from "../utils/nonceEvolver";
 import { nonceFactsOf } from "../utils/nonceReplay";
+import { checkEpochStartState, type EpochStartCheck } from "./nonceStartCheck";
 import { logger } from "../utils/logger";
 import type { BlockStore } from "../storage/blockStore";
-import { blockStoreMode, flushPrimaryBlockStore, noteSelectedTip } from "../storage/nodeBlockStore";
+import { blockStoreMode, flushPrimaryBlockStore, markBlockStoreBroken, noteSelectedTip, primaryBlockStore, noteBlockStoreMirrorFailure } from "../storage/nodeBlockStore";
 import { getSelectedTipHash, rollbackSelectedTip, setSelectedTipHash, tipHashes } from "../storage/blockReads";
 import { prevHashOf } from "../storage/volatileStore";
 import { locateHeader } from "../storage/chunkFormat";
 import * as blockReads from "../storage/blockReads";
 import { comparePraos, preferByTieBreak, tieBreakInfoOf, vrfFlavorForEra } from "./tieBreak";
-import { getLedgerStore, ledgerAbortRange, ledgerAfterRange, ledgerBeginBlock, ledgerBoundaryPrune, ledgerGovReads, ledgerReturnStashedAvvm, ledgerStoreBroken, ledgerCommitBlock, ledgerDualVerify, ledgerFlushDiffs, ledgerRollbackTo, ledgerStoreMode } from "../ledger/nodeLedgerStore";
+import { getLedgerStore, ledgerAbortRange, ledgerAfterRange, ledgerBeginBlock, ledgerBoundaryPrune, ledgerGovReads, ledgerReturnStashedAvvm, ledgerStoreBroken, ledgerCommitBlock, ledgerDualVerify, ledgerFlushDiffs, ledgerRollbackTo, ledgerStoreMode, trimLedgerMmapCache } from "../ledger/nodeLedgerStore";
 import { sql } from "../sql";
 import { SerializedMutationQueue } from "./SerializedMutationQueue";
 import {
@@ -102,7 +103,7 @@ import { pruneLedgerJournal, setApplyBlock, withJournalingOff } from "../db/ledg
 import { blake2b_224 } from "@harmoniclabs/crypto";
 import { assertBlockRangeMatches } from "./blockRange";
 import { splitEraBlock } from "./bodyHash";
-import { clampMaxRangeBlocks, rangeSizeFor } from "./rangeSizing";
+import { clampMaxRangeBlocks, mayFlushThrottledPartial, rangeSizeFor } from "./rangeSizing";
 import { ByronObftState } from "./byron/ByronOBFT";
 import { ByronLedgerDriver, type ByronEraEnd, type ByronStep } from "./byron/ByronLedgerDriver";
 import { getByronGenesisConfig } from "../utils/paths";
@@ -118,10 +119,14 @@ import { applyOverlays, gatherShelleyBlockInputs, shelleyBlockOverlay, shelleyBl
 import type { BlockRulesResult } from "./workers/validationJob";
 import { ApplyProfile, type ProfileSnapshot } from "./applyProfile";
 import { resolveValidationPolicy } from "./validationPolicy";
+import { createLeiosEbFetcher } from "./leiosEbFetcher";
+import type { LeiosEbTxFetcher } from "./BlockApplication";
 
 export interface PeerAccessor {
     getPeer(peerId: string): PeerClient | null;
     pickHotPeer(): PeerClient | null;
+    /** All currently hot clients (used to fetch Leios endorser blocks over leios-fetch). */
+    hotPeers?(): PeerClient[];
 }
 
 /** Point handed to the range scheduler (from a validated ChainSync header). */
@@ -289,6 +294,10 @@ export class ConsensusOrchestrator {
     /** Continuous UPDN+TICKN (phase 3). Lazy-init after genesis load. */
     private nonceEvolver: NonceEvolver | null = null;
     private nonceEvolverInit: Promise<void> | null = null;
+    /** Genesis the evolver is built from (shared by the startup epoch-start check). */
+    private shelleyGenesis: ShelleyGenesisConfig | null = null;
+    /** Result of the last epoch-start state check; surfaced in /metrics. */
+    nonceStartCheck: EpochStartCheck | null = null;
     /**
      * One promise chain per peer keeps that peer's batches in order while letting
      * peers parse/validate concurrently (verifier work used to sit on the primary's
@@ -317,6 +326,8 @@ export class ConsensusOrchestrator {
     private readonly verifiedIdentities = new WeakMap<BlockFetchBlock, ReturnType<typeof headerIdentityOfBlock>>();
     /** Witness verdicts per fetched block, started when the range arrives so the apply loop never waits on the pool per block. */
     private readonly preWitness = new WeakMap<BlockFetchBlock, Promise<BlockWitnessResult>>();
+    /** Leios EB fetcher over N2N leios-fetch (protocol 19); caches by EB hash. */
+    private readonly leiosFetcher: LeiosEbTxFetcher;
 
     constructor(
         config: GerolamoConfig,
@@ -324,6 +335,13 @@ export class ConsensusOrchestrator {
     ) {
         this.config = config;
         this.peers = peers;
+        this.leiosFetcher = createLeiosEbFetcher({
+            peers: () => {
+                const hot = this.peers.hotPeers?.() ?? [];
+                const picked = this.peers.pickHotPeer();
+                return picked && !hot.includes(picked) ? [...hot, picked] : hot;
+            },
+        });
         this.pool = new ValidationPool(resolveWorkerCount(config.validation?.workers));
         this.startWorkerHeapSampling();
         // A complete ledger has every input a block spends; a missing one is a bug or a
@@ -346,6 +364,7 @@ export class ConsensusOrchestrator {
                     const genesis = (await getShelleyGenesisConfig(
                         this.config,
                     )) as ShelleyGenesisConfig;
+                    this.shelleyGenesis = genesis;
                     this.nonceEvolver = new NonceEvolver(genesis);
                     logger.debug(
                         `NonceEvolver ready (stabilityWindow=${this.nonceEvolver.getStabilityWindow()})`,
@@ -387,6 +406,32 @@ export class ConsensusOrchestrator {
             const shelleyStart = Number(shelleyStartEpoch());
             const start = epoch > shelleyStart ? await getEpochNonceStart(epoch) : null;
             if (start) {
+                // Startup self-check: replay epoch − 1 from its own start row and compare the derived
+                // etaV/etaC with the stored start state before trusting it. A torn chunk tail made the
+                // stored 672 state carry a wrong evolving nonce and only epoch 673's headers failed
+                // (mainnet 2026-12-11). record:false keeps the scratch replay from persisting TICKNs.
+                this.nonceStartCheck = settings().nonceStartCheck ? await checkEpochStartState({
+                    epoch,
+                    readStart: (e) => getEpochNonceStart(e),
+                    readNonce: (e) => getEpochNonceState(e),
+                    firstSlotOf: (e) => Number(firstSlotOfEpoch(e)),
+                    makeEvolver: () => new NonceEvolver(this.shelleyGenesis!),
+                    replay: (ev, from, to) => this.replayStoredHeaders(ev, from, to, { record: false }),
+                }) : null;
+                if (this.nonceStartCheck?.status === "mismatch") {
+                    logger.error(`Epoch ${epoch} stored start state disagrees with the chain replay (stored etaV ${this.nonceStartCheck.stored?.etaV?.slice(0, 16)}..., replay ${this.nonceStartCheck.replayed?.etaV.slice(0, 16)}...); rebuilding from epoch ${epoch - 1}`);
+                    const prevStart = await getEpochNonceStart(epoch - 1);
+                    const prevNonce = await getEpochNonceState(epoch - 1);
+                    if (prevStart?.startSlot != null && prevNonce) {
+                        evolver.bootstrap(epoch - 1, prevNonce.nonce_hex, { etaVHex: prevStart.etaVHex, etaCHex: prevStart.etaCHex, etaHHex: prevStart.labHex, atSlot: prevStart.startSlot });
+                        const n = await this.replayStoredHeaders(evolver, prevStart.startSlot + 1, tipSlot);
+                        logger.info(`NonceEvolver rebuilt from the epoch ${epoch - 1} start after the check failed: ${n} stored header(s) (now epoch ${evolver.getEpoch()})`);
+                        return;
+                    }
+                    logger.warn(`No epoch ${epoch - 1} start state to rebuild from; continuing with the stored state`);
+                }
+                if (this.nonceStartCheck?.status === "ok") logger.info(`Epoch ${epoch} start state verified against the chain (etaV ${this.nonceStartCheck.replayed?.etaV.slice(0, 16)}...)`);
+                else if (this.nonceStartCheck?.status === "skipped") logger.debug(`Epoch ${epoch} start state check skipped: ${this.nonceStartCheck.reason}`);
                 // ηh carried into this epoch: the previous hash of the last block of epoch − 1.
                 const firstSlot = Number(firstSlotOfEpoch(epoch));
                 // A snapshot-imported state (import-state) is the evolver's state at start_slot,
@@ -477,11 +522,22 @@ export class ConsensusOrchestrator {
         evolver.setProtocolMajor(epoch, await this.protocolMajorForEpoch(epoch));
     }
 
-    private async replayStoredHeaders(evolver: NonceEvolver, fromSlot: number, toSlot: number): Promise<number> {
-        let n = 0;
+    private async replayStoredHeaders(evolver: NonceEvolver, fromSlot: number, toSlot: number, opts: { record?: boolean } = {}): Promise<number> {
         if (toSlot < fromSlot) return 0;
+        // Walk the selected chain down from its tip by prevHash: iterating the chunk store by slot
+        // also yields duplicate/orphan entries left by a torn chunk tail, and folding one extra
+        // block nonce corrupts the epoch nonce (mainnet epoch 673, 2026-12-11).
+        const store = primaryBlockStore();
+        const rows: Array<{ slot: number; block_data: Uint8Array }> = [];
+        if (store) {
+            for await (const b of blockReads.selectedChainFromTip(store, fromSlot)) if (b.slot <= toSlot) rows.push({ slot: b.slot, block_data: b.bytes });
+            rows.reverse();
+        } else {
+            for await (const row of storedBlocksInSlotRange(fromSlot, toSlot)) rows.push(row);
+        }
+        let n = 0;
         let pvEpoch = -1;
-        for await (const row of storedBlocksInSlotRange(fromSlot, toSlot)) {
+        for (const row of rows) {
             const f = nonceFactsOf(row);
             if (!f) continue;
             const e = Number(epochForSlot(f.slot));
@@ -490,7 +546,7 @@ export class ConsensusOrchestrator {
                 await this.primeEvolverProtocol(evolver, e);
             }
             const tickns = evolver.processBlock(f.slot, f.bnonce, f.prevHash);
-            for (const t of tickns) await this.recordTickn(t);
+            if (opts.record !== false) for (const t of tickns) await this.recordTickn(t);
             n++;
         }
         return n;
@@ -1302,6 +1358,12 @@ export class ConsensusOrchestrator {
         if (this.workerHeapTimer) return;
         this.workerHeapTimer = setInterval(async () => {
             try {
+                // LMDB maps the 17 GB ledger read-only; drop stale page-table entries (pages stay in the OS cache)
+                const rss0 = process.memoryUsage().rss;
+                if (trimLedgerMmapCache()) {
+                    const freed = rss0 - process.memoryUsage().rss;
+                    if (freed > 32 * 1024 ** 2) logger.info(`LMDB mmap trim: rss ${(rss0 / 2 ** 30).toFixed(2)} -> ${((rss0 - freed) / 2 ** 30).toFixed(2)} GiB`);
+                }
                 const heaps = await this.pool?.memory();
                 if (!heaps || heaps.length === 0) return;
                 this.lastWorkerHeaps = heaps.map((h) => h.heapUsed);
@@ -2485,7 +2547,13 @@ export class ConsensusOrchestrator {
                         expectedPrev = prevHex;
                         expectedPrevSlot = parentSlot;
                     } else {
-                        this.terminateMalicious(peer, `header at slot ${parsedHeader.slot} does not advance past its parent at slot ${expectedPrevSlot}`);
+                        // Not proof of malice (2026-12-17 10:11Z: a same-slot fork at 205935994 marked our
+                        // relay rnode1 and a public peer malicious because the fork parent could not be
+                        // adopted): restart the peer's ChainSync from our DB tip instead of banning it.
+                        logger.warn(`Primary ${peerKey}: header at slot ${parsedHeader.slot} at or before our tip ${expectedPrevSlot} (parent ${prevHex.slice(0, 12)}… slot ${parentSlot ?? "unknown"}) cannot be adopted; restarting its ChainSync from the DB tip`);
+                        this.lastAccepted = null;
+                        void peer.restartChainSync("header at or before our tip on a fork", 3_000);
+                        return;
                     }
                 }
                 if (expectedPrev && parsedHeader.prevHashHex.toLowerCase() !== expectedPrev.toLowerCase()) {
@@ -2644,8 +2712,10 @@ export class ConsensusOrchestrator {
                     this.rangeFlushTimer = null;
                     if (this.rangeBuffer.length === 0) return;
                     // A quiet buffer while we throttle the stream is not a stall: the tail
-                    // fills as soon as room opens, so keep waiting rather than cut a small range.
-                    if (n >= 16 && this.throttlingHeaders()) { arm(); return; }
+                    // fills as soon as room opens, so keep waiting rather than cut a small range -
+                    // unless nothing is in flight to open that room (small k: the stream and the
+                    // scheduler can wait on each other forever; report issue 3).
+                    if (n >= 16 && this.throttlingHeaders() && !mayFlushThrottledPartial(n, true, this.scheduler?.stats() ?? null)) { arm(); return; }
                     // Flush the tail as one range, not one range per block: every range costs a
                     // verify job, a transaction commit and a rules-pipeline restart (preview: 680
                     // single-block ranges next to 150 full ones in four minutes).
@@ -2769,6 +2839,10 @@ export class ConsensusOrchestrator {
         // rules moved out), 76.7 → 65.9 blocks/s. Worth it only once workers resolve
         // inputs themselves through a read-only connection; kept for that step.
         if (!settings().rulesAhead) return; // opt-out: on by default since the 2026-09-06 A/B (37 → 89 blocks/s on preview Conway blocks)
+        // A certifying RB's EB closure txs (fetched at apply time) are not in its body, so its
+        // overlay lacks their outputs/spends until the block applies: blocks after it must be
+        // evaluated inline against the DB (which has the closure outputs once it applied).
+        if ((current.block as any)?.leiosCertificate != null) { this.profile.add("rules.skip.leios", 1); return; }
         const last = Math.min(i + ConsensusOrchestrator.RULES_AHEAD_DEPTH, blocks.length - 1);
         for (let j = i + 1; j <= last; j++) {
             const msg = blocks[j]!;
@@ -2803,6 +2877,7 @@ export class ConsensusOrchestrator {
                 for (let k = i + 1; k < j; k++) {
                     const pk = this.parsedAheadMap.get(blocks[k]!);
                     if (!pk) { complete = false; break; }
+                    if ((pk.block as any)?.leiosCertificate != null) { complete = false; break; }
                     overlays.push(this.overlayOf(blocks[k]!, pk));
                 }
                 if (!complete) { this.profile.add("rules.skip.incomplete", 1); break; }
@@ -2810,7 +2885,7 @@ export class ConsensusOrchestrator {
                 // the overlay (the balance is exactly zero afterwards); preview epochs 890–905 had
                 // 17 % of blocks falling back to inline evaluation over this.
                 const tG = performance.now();
-                let inputs = await gatherShelleyBlockInputs(next);
+                let inputs = await gatherShelleyBlockInputs(next, nextSlot);
                 inputs = applyOverlays(inputs, overlays);
                 if (inputs.rows) this.spentRowsAheadMap.set(msg, inputs.rows);
                 this.profile.add("blk.rules.prep.gather", performance.now() - tG);
@@ -2827,10 +2902,11 @@ export class ConsensusOrchestrator {
                     params,
                     genesis: this.shelleyGenesisCache,
                     config: { network: getEpochNetwork() /* not config.network: src/config/<net>/config.json says "testnet" (bug 168) */, networkMagic: Number(this.config.networkMagic), byronGenesisFile: this.config.byronGenesisFile },
+                    eraHistory: getHardForkHistory()?.eraHistory(nextSlot) ?? null,
                     resolved: inputs.resolved,
                     pools: inputs.pools,
                     rewardBalances: inputs.rewardBalances ?? null,
-                    drepDelegated: inputs.drepDelegated ?? null, stakeRegistered: inputs.stakeRegistered ?? null, treasury: inputs.treasury ?? null, exactness: inputs.exactness ?? null,
+                    drepDelegated: inputs.drepDelegated ?? null, stakeRegistered: inputs.stakeRegistered ?? null, treasury: inputs.treasury ?? null, genesisDelegs: inputs.genesisDelegs ?? null, pendingMir: inputs.pendingMir ?? null, exactness: inputs.exactness ?? null,
                     preVerified: null as boolean[] | null,
                     postedAt: Date.now(),
                 };
@@ -3273,6 +3349,7 @@ export class ConsensusOrchestrator {
                 era: multiEraBlock.era,
                 knownInputs,
                 govActionLifetime: epochParams?.raw?.gov_action_lifetime != null ? Number(epochParams.raw.gov_action_lifetime) : undefined,
+                leios: { fetchTxs: this.leiosFetcher },
             }));
             // Blockfrost block-level indexes (bug 500): bytes to the explorer worker, decoded there.
             await indexBlock(blockMessage.blockData, { hash: blockHeaderHash, slot: Number(blockSlot), height: blockNo });
@@ -3507,7 +3584,11 @@ export class ConsensusOrchestrator {
             this.profile.add("blk.store", performance.now() - t0);
             if (r.promoted) logger.debug(`Block store: ${r.promoted} block(s) promoted into chunks, immutable slot ${r.immutableSlot}`);
         } catch (err) {
-            logger.warn(`Block store mirror failed (SQLite is primary; catch-up repairs it on restart): ${(err as Error).message}`);
+            const failures = noteBlockStoreMirrorFailure();
+            markBlockStoreBroken();
+            const msg = `Block store write failed after tail-repair retry (writes are not landing in the chunk store; a torn tail can corrupt the nonce replay): ${(err as Error).message}`;
+            if (failures === 1 || failures % 100 === 0) logger.error(`${msg} (failure ${failures})`);
+            else logger.debug(msg);
         }
     }
 
@@ -3572,6 +3653,12 @@ export class ConsensusOrchestrator {
 
                 if (comparison.preferred === "candidate") {
                     const rollbackSlot = point.blockHeader!.slotNumber;
+                    const depth = await countBlocksAfterSlot(rollbackSlot);
+                    const k = await this.securityParamK();
+                    if (depth > k) {
+                        logger.error(`Refusing rollback to slot ${rollbackSlot} (candidate): it would discard ${depth} blocks (> k=${k})`);
+                        return { rolledBack: false };
+                    }
                     const counts = await this.dbMutations.run(async () => { // the three stores move together (see rollbackOurChainTo)
                         const c = await rollbackChainTo(rollbackSlot);
                         if (blockStoreMode() === "primary" && this.blockStore) await rollbackSelectedTip(this.blockStore, rollbackSlot, (() => { const h = (point.blockHeader as { hash?: unknown } | undefined)?.hash; return h instanceof Uint8Array ? toHex(h) : null; })());

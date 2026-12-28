@@ -131,7 +131,7 @@ function addStakeAddress(out: RequiredWitnesses, sa: any): void {
     (isScript ? out.scriptHashes : out.keyHashes).add(h);
 }
 
-export function requiredWitnesses(txBody: any, resolved: Map<string, ResolvedUtxo>): RequiredWitnesses {
+export function requiredWitnesses(txBody: any, resolved: Map<string, ResolvedUtxo>, era?: number): RequiredWitnesses {
     const out: RequiredWitnesses = { keyHashes: new Set(), scriptHashes: new Set(), bootstrapRoots: new Set(), problems: [] };
 
     for (const input of (txBody.inputs ?? []) as any[]) {
@@ -170,7 +170,9 @@ export function requiredWitnesses(txBody: any, resolved: Map<string, ResolvedUtx
             case 3: { // PoolRegistration
                 const pp = cert.poolParams ?? {};
                 out.keyHashes.add(hex(pp.operator));
-                for (const o of (pp.owners ?? []) as any[]) out.keyHashes.add(hex(o));
+                // cardano-ledger #6217 (7ec62ba: "Do not require owners to witness updates for BLS keys"):
+                // a Dijkstra (era >= 8) pool certificate does not need its owners' vkey witnesses.
+                if (!(era != null && era >= 8)) for (const o of (pp.owners ?? []) as any[]) out.keyHashes.add(hex(o));
                 break;
             }
             case 4: // PoolRetirement

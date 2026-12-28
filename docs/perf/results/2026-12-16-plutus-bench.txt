@@ -1,0 +1,4 @@
+95107576-0 V2 1 redeemer(s) cpu 284206491 → ok=true: new 1.2 ms | old 114 ms (agrees)
+61828322-0 V3 1 redeemer(s) cpu 9133733892 → ok=true: new 105.0 ms | old 11 ms (agrees)
+120070481-4 V3/3/3/3 4 redeemer(s) cpu 9275251898 → ok=true: new 133.3 ms | old 156 ms (agrees)
+64834939-0 V3 1 redeemer(s) cpu 279652490 → ok=true: new 2.3 ms | old 9 ms (agrees)

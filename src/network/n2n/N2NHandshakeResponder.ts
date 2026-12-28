@@ -21,6 +21,10 @@ export const GEROLAMO_N2N_VERSIONS: readonly VersionNumber[] = [
 
 export interface N2NHandshakeResponderOptions {
     networkMagic: number;
+    /** Handshake field this node advertises; default true (legacy). Pass nodeRole.initiatorOnly(config). */
+    initiatorOnlyDiffusionMode?: boolean;
+    /** Handshake field this node advertises; default true (legacy). Pass nodeRole.peerSharingAdvertised(config). */
+    peerSharing?: boolean;
     onAccepted?: (info: {
         versionNumber: VersionNumber;
         versionData: VersionData;
@@ -33,6 +37,8 @@ export interface N2NHandshakeResponderOptions {
 export class N2NHandshakeResponder {
     readonly mplexer: Multiplexer;
     readonly networkMagic: number;
+    private readonly initiatorOnlyDiffusionMode: boolean;
+    private readonly peerSharing: boolean;
 
     private done = false;
     private prevBytes: Uint8Array | undefined;
@@ -49,6 +55,8 @@ export class N2NHandshakeResponder {
     ) {
         this.mplexer = mplexer;
         this.networkMagic = options.networkMagic;
+        this.initiatorOnlyDiffusionMode = options.initiatorOnlyDiffusionMode ?? true;
+        this.peerSharing = options.peerSharing ?? true;
         this.onAccepted = options.onAccepted;
         this.onRefused = options.onRefused;
         this.listener = (chunk, header) => {
@@ -130,8 +138,8 @@ export class N2NHandshakeResponder {
         const versionData = new VersionData(
             {
                 networkMagic: this.networkMagic,
-                initiatorOnlyDiffusionMode: true,
-                peerSharing: true,
+                initiatorOnlyDiffusionMode: this.initiatorOnlyDiffusionMode,
+                peerSharing: this.peerSharing,
                 query: false,
             },
             { includePeerSharing: true, includeQuery: true },

@@ -7,6 +7,9 @@ import { ensureInitialized } from "../../db";
 import { recordPoolRegistration, seedGenesisDelegs, setOpcertCounter, takeStakeSnapshot } from "../../db/leaderState";
 import { LeaderChecker, opcertCounterVerdict, STRICT_LEADER_CHECKS } from "./leaderCheck";
 import { setEpochNetwork } from "../../utils/epochFromSlotCalculations";
+import { LedgerStore } from "../../ledger/LedgerStore";
+import { StakeWrites } from "../../ledger/stakeStore";
+import { attachReadOnlyLedgerStore, configureLedgerStore, ledgerStateExact, markLedgerSource } from "../../ledger/nodeLedgerStore";
 
 // The fixtures assume preprod's slot geometry; other test files in the same run pin preview.
 setEpochNetwork("preprod");
@@ -117,6 +120,38 @@ describe("LeaderChecker", () => {
         const r = await lax.check(h("e1".repeat(32), T, 7, base + 8n));
         expect(r.ok).toBe(true);
         expect(r.reports.some((x) => x.includes("CounterOverIncrementedOCERT") && x.includes("report-only: ledger store seeded from SQLite"))).toBe(true);
+    });
+    test("lmdb (even seeded from SQLite): σ and CounterOverIncrementedOCERT are strict by default", async () => {
+        const ldir = join(dir, "ledger-seeded");
+        const st = LedgerStore.open(ldir);
+        const sw = new StakeWrites(st);
+        const anchor = new Uint8Array(32).fill(0xab);
+        await st.setAnchor({ slot: 86400, hash: anchor });
+        st.applyDirectSync(() => {
+            sw.putPots({ reserves: 0n, treasury: 0n, feePot: 0n, donationPot: 0n, initializedEpoch: 4 });
+            sw.putSnapshotTotals(4, 1000000n, 1);
+            sw.putSnapshotPool(4, POOL, 1000000n);
+            sw.putSnapshotPoolParams(4, POOL, PVRF, null);
+            sw.putOpcert(POOL, 5, 86400);
+        });
+        await markLedgerSource(st, "sqlite");
+        st.close();
+        const attached = attachReadOnlyLedgerStore({ dbPath: join(dir, "t.db"), ledgerDir: ldir, ledgerStore: "lmdb", blockStoreDir: join(dir, "nodb") });
+        try {
+            expect(attached).not.toBeNull();
+            expect(ledgerStateExact().exact).toBe(false);
+            const c = new LeaderChecker(config, genesisD0);
+            const base = 86400n + 432000n, prevHash = Buffer.from(anchor).toString("hex");
+            const loses = await c.check(facts({ era: 6, epoch: 5, slot: base, issuerHash: POOL, vrfKeyHash: PVRF, leaderValue: new Uint8Array(32).fill(0xff), opcertCounter: 5, hash: "c1".repeat(32), prevHash }));
+            expect(loses.ok).toBe(false);
+            expect(loses.reason).toContain("fails the threshold for σ=1000000/1000000");
+            const over = await c.check(facts({ era: 6, epoch: 5, slot: base + 1n, issuerHash: POOL, vrfKeyHash: PVRF, leaderValue: new Uint8Array(32), opcertCounter: 7, hash: "c2".repeat(32), prevHash }));
+            expect(over.ok).toBe(false);
+            expect(over.reason).toContain("CounterOverIncrementedOCERT");
+        } finally {
+            attached?.close();
+            configureLedgerStore("sqlite");
+        }
     });
     test("OCERT verdict: m ≤ n always, n ≤ m + 1 from Praos, m = 0 for a pool never seen", () => {
         expect(opcertCounterVerdict(6, 5, 5)).toEqual({ m: 5, tooSmall: false, overIncremented: false });

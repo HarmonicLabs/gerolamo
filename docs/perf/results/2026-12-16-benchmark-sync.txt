@@ -1,0 +1,272 @@
+{
+  "url": "http://192.168.1.180:3030",
+  "elapsedSec": 30.056,
+  "tipStart": "205831696",
+  "tipEnd": "205831745",
+  "tipDelta": 49,
+  "blocksAppliedStart": 187,
+  "blocksAppliedEnd": 188,
+  "appliedDelta": 1,
+  "blocksPerSecByTip": 1.6302901250998136,
+  "halted": null,
+  "profile": {
+    "phases": {
+      "hdr.parse": {
+        "ms": 225,
+        "count": 533
+      },
+      "hdr.nonce": {
+        "ms": 1909,
+        "count": 430
+      },
+      "hdr.validate": {
+        "ms": 8066,
+        "count": 430
+      },
+      "hdr.leader": {
+        "ms": 233,
+        "count": 189
+      },
+      "rng.target": {
+        "ms": 28,
+        "count": 28
+      },
+      "hdr.leader.hit": {
+        "ms": 1,
+        "count": 271
+      },
+      "rng.verify": {
+        "ms": 4735,
+        "count": 182
+      },
+      "rng.fork": {
+        "ms": 1,
+        "count": 170
+      },
+      "rng.qwait": {
+        "ms": 1,
+        "count": 170
+      },
+      "rng.begin": {
+        "ms": 10,
+        "count": 170
+      },
+      "rng.blocks": {
+        "ms": 194,
+        "count": 170
+      },
+      "blk.parse": {
+        "ms": 398,
+        "count": 194
+      },
+      "blk.epoch": {
+        "ms": 21,
+        "count": 188
+      },
+      "blk.params": {
+        "ms": 1,
+        "count": 188
+      },
+      "blk.prewit": {
+        "ms": 1143,
+        "count": 188
+      },
+      "blk.rules.inline": {
+        "ms": 160,
+        "count": 160
+      },
+      "blk.validate": {
+        "ms": 37103,
+        "count": 188
+      },
+      "blk.apply": {
+        "ms": 27151,
+        "count": 188
+      },
+      "blk.nonce": {
+        "ms": 1961,
+        "count": 188
+      },
+      "blk.insert": {
+        "ms": 735,
+        "count": 358
+      },
+      "blk.emit": {
+        "ms": 2,
+        "count": 188
+      },
+      "rng.blocks.apply": {
+        "ms": 108171,
+        "count": 170
+      },
+      "blk.ldgflush": {
+        "ms": 129779,
+        "count": 170
+      },
+      "rng.noncesnap": {
+        "ms": 34154,
+        "count": 170
+      },
+      "rng.commit": {
+        "ms": 25485,
+        "count": 170
+      },
+      "blk.store": {
+        "ms": 454096,
+        "count": 164
+      },
+      "rng.dualv": {
+        "ms": 0,
+        "count": 170
+      },
+      "rng.after": {
+        "ms": 91866,
+        "count": 170
+      },
+      "rng.total": {
+        "ms": 843583,
+        "count": 170
+      },
+      "rng.gap": {
+        "ms": 2578297,
+        "count": 169
+      },
+      "blk.rules.prep.parse": {
+        "ms": 108,
+        "count": 36
+      },
+      "rules.skip.fork": {
+        "ms": 8,
+        "count": 8
+      },
+      "blk.rules.prep": {
+        "ms": 2339,
+        "count": 36
+      },
+      "blk.dedupe": {
+        "ms": 6,
+        "count": 177
+      },
+      "hdr.late.drop": {
+        "ms": 30,
+        "count": 29
+      },
+      "blk.rules.prep.gather": {
+        "ms": 2216,
+        "count": 28
+      },
+      "blk.rules.prep.post": {
+        "ms": 1,
+        "count": 28
+      },
+      "blk.rules.wait": {
+        "ms": 146,
+        "count": 28
+      },
+      "blk.rules.wparse": {
+        "ms": 76,
+        "count": 28
+      },
+      "blk.rules.weval": {
+        "ms": 192,
+        "count": 28
+      },
+      "blk.rules.queue": {
+        "ms": 149,
+        "count": 28
+      },
+      "blk.rules.deliver": {
+        "ms": 45335,
+        "count": 28
+      },
+      "blk.rules.wait.gt10": {
+        "ms": 137,
+        "count": 5
+      },
+      "blk.rules.wait.1to10": {
+        "ms": 8,
+        "count": 1
+      }
+    },
+    "blocks": 188,
+    "wallMs": 3416578,
+    "perBlockMs": {
+      "hdr.parse": 1.2,
+      "hdr.nonce": 10.15,
+      "hdr.validate": 42.9,
+      "hdr.leader": 1.24,
+      "rng.target": 0.15,
+      "hdr.leader.hit": 0,
+      "rng.verify": 25.19,
+      "rng.fork": 0,
+      "rng.qwait": 0.01,
+      "rng.begin": 0.05,
+      "rng.blocks": 1.03,
+      "blk.parse": 2.12,
+      "blk.epoch": 0.11,
+      "blk.params": 0,
+      "blk.prewit": 6.08,
+      "blk.rules.inline": 0.85,
+      "blk.validate": 197.36,
+      "blk.apply": 144.42,
+      "blk.nonce": 10.43,
+      "blk.insert": 3.91,
+      "blk.emit": 0.01,
+      "rng.blocks.apply": 575.38,
+      "blk.ldgflush": 690.32,
+      "rng.noncesnap": 181.67,
+      "rng.commit": 135.56,
+      "blk.store": 2415.4,
+      "rng.dualv": 0,
+      "rng.after": 488.65,
+      "rng.total": 4487.15,
+      "rng.gap": 13714.35,
+      "blk.rules.prep.parse": 0.57,
+      "rules.skip.fork": 0.04,
+      "blk.rules.prep": 12.44,
+      "blk.dedupe": 0.03,
+      "hdr.late.drop": 0.16,
+      "blk.rules.prep.gather": 11.79,
+      "blk.rules.prep.post": 0,
+      "blk.rules.wait": 0.77,
+      "blk.rules.wparse": 0.4,
+      "blk.rules.weval": 1.02,
+      "blk.rules.queue": 0.79,
+      "blk.rules.deliver": 241.14,
+      "blk.rules.wait.gt10": 0.73,
+      "blk.rules.wait.1to10": 0.04
+    }
+  },
+  "samples": [
+    {
+      "at": 5,
+      "tip": "205831696",
+      "blocks": 187
+    },
+    {
+      "at": 10,
+      "tip": "205831696",
+      "blocks": 187
+    },
+    {
+      "at": 15,
+      "tip": "205831696",
+      "blocks": 187
+    },
+    {
+      "at": 20,
+      "tip": "205831745",
+      "blocks": 49
+    },
+    {
+      "at": 25,
+      "tip": "205831745",
+      "blocks": 188
+    },
+    {
+      "at": 30,
+      "tip": "205831745",
+      "blocks": 188
+    }
+  ]
+}

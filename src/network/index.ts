@@ -11,7 +11,7 @@ import {
 } from "./peerManager";
 import { calculatePreProdCardanoEpoch, setEpochNetwork } from "../utils/epochFromSlotCalculations";
 import { setupKeyboard } from "../tui";
-import { backfillBlockHeights, countGenesisUtxoRegistry, ensureInitialized, getMaxSlot, seedGenesisUtxosIfMissing } from "../db";
+import { backfillBlockHeights, countGenesisUtxoRegistry, ensureInitialized, getMaxSlot, seedGenesisLedgerState, seedGenesisUtxosIfMissing } from "../db";
 import { configureLedgerStore, sqlLedgerWrites } from "../ledger/nodeLedgerStore";
 import { getByronGenesisConfig } from "../utils/paths";
 import { byronGenesisUtxos, countFundedGenesisEntries } from "../consensus/byron/genesisUtxo";
@@ -34,7 +34,7 @@ import { collectNodeMetrics } from "./nodePrometheus";
 import { resolveUtxorpcConfig, startUtxorpcServer, type UtxorpcHandle } from "../api/utxorpc/server";
 import { nodeProvider } from "../api/utxorpc/provider";
 import { getBlockProducer } from "../pool/startBlockProducer";
-import { resolveNodeRole } from "./nodeRole";
+import { initiatorOnly, peerSharingAdvertised, resolveNodeRole } from "./nodeRole";
 import { ignoredValidationKeys, resolveValidationPolicy } from "../consensus/validationPolicy";
 import { getBuildInfo } from "../utils/buildInfo";
 import { SETTINGS, ignoredEnvironment, indexProfileDefaults, initSettings, resolveSettings, setPath, settings } from "../config/settings";
@@ -302,6 +302,26 @@ export async function start(flags: Record<string, unknown> = {}) {
         } else {
             logger.warn("syncFromGenesis but no byronGenesisFile configured: genesis UTxOs not seeded");
         }
+        // Shelley-at-0 genesis injections beyond Byron UTxOs (Musashi extraConfig staking / initial funds).
+        const shelley = await getShelleyGenesisConfig(config as any).catch(() => null) as any;
+        if (shelley?.extraConfig) {
+            const { existsSync, readFileSync } = await import("node:fs");
+            const json = (f?: string | null) => { if (!f || !existsSync(f)) return null; try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
+            const { buildGenesisLedgerState } = await import("../ledger/genesisState");
+            const { triggersFrom } = await import("../consensus/hfc/HardForkHistory");
+            const c = config as any;
+            const g = await buildGenesisLedgerState({
+                network, networkMagic: Number(c.networkMagic ?? 0),
+                byron: json(c.byronGenesisFile), shelley, alonzo: json(c.alonzoGenesisFile), conway: json(c.conwayGenesisFile),
+                triggers: triggersFrom(c, network),
+                byronGenesisHash: c.byronGenesisHash ?? null, shelleyGenesisHash: c.shelleyGenesisHash ?? null,
+                shelleyGenesisBytes: readFileSync(c.shelleyGenesisFile),
+                genesisBlockHash: c.genesisBlockHash ?? null,
+            });
+            for (const w of g.warnings) logger.warn(`genesis state: ${w}`);
+            const s = await seedGenesisLedgerState(g);
+            logger.info(`Genesis extraConfig: ${s.utxos} initial fund(s), ${s.pools} pool(s), ${s.accounts} account(s) seeded`);
+        }
     }
 
     // Run snapshot population if enabled
@@ -324,13 +344,14 @@ export async function start(flags: Record<string, unknown> = {}) {
             sharePeers: (amount) => listShareablePeers(amount),
             mempool: GlobalSharedMempool.getInstance(),
             maxRangeBlocks: config.n2n.maxRangeBlocks,
+            peerSharing: peerSharingAdvertised(config),
         });
     }
     // Validating mempool before any transaction can arrive (N2C, N2N, HTTP); `mempool.validate:
     // false` in the config keeps the old parse-only store.
     if ((config as any).mempool?.validate !== false) {
         try { await initMempool(config); }
-        catch (err) { logger.error("Validating mempool failed to start (transactions are stored unvalidated):", err); }
+        catch (err) { logger.error("Validating mempool failed to start - transaction admission and unvalidated forging are refused (fail-closed):", err); }
     }
     logger.info("Starting peer manager...");
 
@@ -382,6 +403,8 @@ export async function start(flags: Record<string, unknown> = {}) {
             sharePeers: (amount) => listShareablePeers(amount),
             // Pull connecting peers' transactions into the shared mempool (fills the blocks we forge).
             mempool: GlobalSharedMempool.getInstance(),
+            initiatorOnlyDiffusionMode: initiatorOnly(config),
+            peerSharing: peerSharingAdvertised(config),
         });
         logger.info(
             `Inbound N2N ready: ${n2nHandle.host}:${n2nHandle.port}`,

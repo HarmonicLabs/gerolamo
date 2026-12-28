@@ -30,9 +30,10 @@ import type { ResolvedUtxo } from "./resolvedUtxo";
 import { utxoRefOf } from "./resolvedUtxo";
 import { addAll, addUnit, unitsOf, type UnitMap } from "./value";
 import { certDepositsAndRefunds, rewardAccountKey, type RuleSink } from "./ledgerChecks";
+import { isDijkstraEnabled } from "../hfc/experimental";
 
 export const DIJKSTRA_ERA = 8;
-export const isDijkstraEra = (era: number | bigint): boolean => Number(era) >= DIJKSTRA_ERA;
+export const isDijkstraEra = (era: number | bigint): boolean => Number(era) >= DIJKSTRA_ERA && isDijkstraEnabled();
 
 const hex = (h: any): string => String(h?.toString?.() ?? h ?? "").toLowerCase();
 const toHexBytes = (b: Uint8Array): string => Buffer.from(b).toString("hex");
@@ -136,9 +137,13 @@ export interface DijkstraTxCheckInput {
     /** Are the balances exact (strict rules), and why not. */
     strict: boolean;
     why?: string;
+    /** Spent input refs (for the Plutus V4 spend/reference overlap rule). */
+    spendRefs?: readonly string[];
+    /** Does the top-level tx run a Plutus V4 script? */
+    neededV4?: boolean;
 }
 
-/** Guarding redeemers (tag 6) and the BLS / pledge-leverage gaps the POOL rule reports (bug 428). */
+/** Guarding redeemers (tag 6) and the BLS proof-of-possession gap the POOL rule reports (bug 428). */
 export function checkDijkstraGuarding(sink: RuleSink, t: { body: any; redeemers: readonly any[]; providedScripts: ReadonlyMap<string, { kind: "native" | "plutus" }> }): void {
     const guards = (t.body?.guards ?? []) as any[];
     const scriptGuards: Array<{ index: number; hash: string }> = [];
@@ -154,7 +159,6 @@ export function checkDijkstraGuarding(sink: RuleSink, t: { body: any; redeemers:
     for (const b of [t.body, ...subBodiesOf(t.body)]) for (const c of (b?.certs ?? []) as any[]) {
         if (c?.blsKey != null || c?.bls_key != null) sink.reports.push("POOL BLS proof-of-possession not verified yet (bug 428)");
     }
-    sink.reports.push("POOL max pledge leverage / min pool margin not enforced yet (bug 428)");
 }
 
 /** Keys (typed hex) of the credentials of a key-hash or credential guard list. */
@@ -180,6 +184,30 @@ export function checkDijkstraTx(sink: RuleSink, t: DijkstraTxCheckInput): void {
     for (const b of [body, ...subs]) for (const e of (b?.requiredTopLevelGuards ?? []) as any[]) required.set(guardKeys([e.credential]).values().next().value!, e);
     const missingGuards = [...required.keys()].filter((k) => !top.has(k));
     if (missingGuards.length) sink.failures.push(`MissingRequiredGuards: ${missingGuards.length} credential(s) required by a body are not top-level guards: ${missingGuards.slice(0, 2).map((k) => k.slice(0, 14) + "…").join(", ")}`);
+    // UTXO PtrPresentInCollateralReturn: the collateral return may not sit at a pointer address
+    const crAddr = body?.collateralReturn?.address;
+    if (body?.collateralReturn && (String(crAddr?.type ?? "").toLowerCase() === "pointer" || String(crAddr?.stakeCreds?.type ?? "").toLowerCase() === "pointer"))
+        sink.failures.push("PtrPresentInCollateralReturn: the collateral return address carries a stake pointer");
+    // CERTS CIP-23: Dijkstra PV12 accepts pool registrations/updates below minPoolMargin; the reward
+    // calculation clamps the effective margin to max(declared, minPoolMargin) (cardano-ledger #6197).
+    // Dijkstra ScriptContextConstructionError: a spent input cannot also be a reference input of a
+    // level running a Plutus V4 script (Dingo validateDijkstraPlutusV4ReferenceInputOverlap).
+    const overlapOf = (sb: any, spent: readonly string[]): string | null => {
+        const refs = new Set(((sb?.refInputs ?? []) as any[]).map(utxoRefOf).filter(Boolean) as string[]);
+        for (const r of spent) if (refs.has(r)) return r;
+        return null;
+    };
+    if (t.neededV4 && t.spendRefs) {
+        const ov = overlapOf(body, t.spendRefs);
+        if (ov) sink.failures.push(`ScriptContextConstructionError: input ${ov} is both spent and referenced in a Plutus V4 transaction`);
+    }
+    for (const st of subTransactionsOf(body)) {
+        const sb = st?.body ?? st;
+        const spent = ((sb?.inputs ?? []) as any[]).map(utxoRefOf).filter(Boolean) as string[];
+        const ov = overlapOf(sb, spent);
+        if (ov && (((st?.witnessSet?.plutusV4Scripts ?? []) as any[]).length > 0) && (((st?.witnessSet?.redeemers ?? []) as any[]).length > 0))
+            sink.failures.push(`ScriptContextConstructionError: sub-transaction input ${ov} is both spent and referenced in a Plutus V4 transaction`);
+    }
     // UTXOW MalformedGuardDatums (per body): key hashes and native scripts carry no datum, Plutus scripts carry one
     for (const b of [body, ...subs]) for (const e of (b?.requiredTopLevelGuards ?? []) as any[]) {
         const isScript = Number(e?.credential?.type) === 1;
@@ -189,50 +217,57 @@ export function checkDijkstraTx(sink: RuleSink, t: DijkstraTxCheckInput): void {
         if ((e.data != null) !== wantsDatum) sink.failures.push(`MalformedGuardDatums: guard ${hex(e.credential.hash).slice(0, 12)}… ${wantsDatum ? "needs" : "must not carry"} a datum`);
     }
 
-    // ENTITIES: direct deposits (top level; the sub-transactions' ones are SUBENTITIES)
-    const registeredAfterCerts = (key: string, certs: any[]): boolean | null => {
-        let reg = t.stakeRegistered ? t.stakeRegistered(key) : null;
+    // ENTITIES: direct deposits, account balance intervals and registrations thread across the
+    // levels in application order (the sub-transactions in encoded order, then the top-level body).
+    const before = t.rewardBalances;
+    const balances = before ? new Map(before) : undefined;
+    const reg = new Map<string, boolean>();
+    const isRegistered = (key: string): boolean | null => reg.has(key) ? reg.get(key)! : t.stakeRegistered ? t.stakeRegistered(key) : null;
+    const applyRegistration = (certs: any[]) => {
         for (const c of certs) {
             const ty = Number(c?.certType);
             const k = c?.stakeCredential ? (Number(c.stakeCredential.type) === 1 ? `01${hex(c.stakeCredential.hash)}` : hex(c.stakeCredential.hash)) : null;
-            if (k !== key) continue;
-            if (ty === 7 || ty === 11 || ty === 12 || ty === 13) reg = true;
-            else if (ty === 8) reg = false;
+            if (!k) continue;
+            if (ty === 7 || ty === 11 || ty === 12 || ty === 13) reg.set(k, true);
+            else if (ty === 8) reg.set(k, false);
         }
-        return reg;
     };
-    for (const b of [body, ...subs]) {
-        for (const e of rewardMapEntries(b?.directDeposits)) {
-            if (e.network && e.network !== t.network) sink.failures.push(`DirectDepositAddressesWithWrongNetwork: ${e.key.slice(0, 12)}… on ${e.network}, node is on ${t.network}`);
-            const reg = registeredAfterCerts(e.key, (b.certs ?? []) as any[]);
-            if (reg === null) sink.reports.push(`direct deposit to ${e.key.slice(0, 12)}…: registration unknown`);
-            else if (!reg) sink.failures.push(`DirectDepositAccountsMissing: ${e.key.slice(0, 12)}… is not registered`);
-        }
-    }
-
-    // ENTITIES: balances before the batch, after the sub-transactions (withdrawals, direct deposits)
-    const before = t.rewardBalances;
-    const afterSubs = before ? new Map(before) : undefined;
-    if (afterSubs) for (const sb of subs) {
-        for (const e of rewardMapEntries(sb.withdrawals)) afterSubs.set(e.key, (afterSubs.get(e.key) ?? 0n) - e.amount);
-        for (const e of rewardMapEntries(sb.directDeposits)) afterSubs.set(e.key, (afterSubs.get(e.key) ?? 0n) + e.amount);
-    }
     const checkIntervals = (list: any[] | undefined, balances: Map<string, bigint> | undefined, rule: string) => {
         for (const e of list ?? []) {
             const bytes: Uint8Array | undefined = e?.rewardAccount;
             if (!(bytes instanceof Uint8Array)) continue;
             const key = rewardBytesKey(bytes);
             if (rewardBytesNetwork(bytes) !== t.network) { sink.failures.push(`WrongNetworkIn${rule}: ${key.slice(0, 12)}…`); continue; }
-            const reg = t.stakeRegistered ? t.stakeRegistered(key) : null;
-            if (reg === false) { sink.failures.push(`MissingAccountsIn${rule}: ${key.slice(0, 12)}…`); continue; }
+            const r = isRegistered(key);
+            if (r === false) { sink.failures.push(`MissingAccountsIn${rule}: ${key.slice(0, 12)}…`); continue; }
             const bal = balances?.get(key);
             if (bal == null) { sink.reports.push(`${rule}: balance of ${key.slice(0, 12)}… unknown`); continue; }
             if (!e.interval.contains(bal)) soft(`BalancesOutside${rule}: ${key.slice(0, 12)}… has ${bal}, interval ${JSON.stringify(e.interval.toJson(), (_k, v) => (typeof v === "bigint" ? v.toString() : v))}`);
         }
     };
-    checkIntervals(body?.accountBalanceIntervals, afterSubs, "AccountBalanceIntervals");
-    checkIntervals(body?.startingAccountBalanceIntervals, before, "StartingAccountBalanceIntervals");
-    for (const sb of subs) checkIntervals(sb.accountBalanceIntervals, before, "AccountBalanceIntervals (sub-transaction)");
+    let afterSubs: Map<string, bigint> | undefined;
+    const levels = [...subs, body];
+    for (let i = 0; i < levels.length; i++) {
+        const b = levels[i];
+        const isTop = i === subs.length;
+        const rule = isTop ? "AccountBalanceIntervals" : "AccountBalanceIntervals (sub-transaction)";
+        checkIntervals(b?.accountBalanceIntervals, balances, rule);
+        if (isTop) {
+            checkIntervals(b?.startingAccountBalanceIntervals, before, "StartingAccountBalanceIntervals");
+            afterSubs = balances ? new Map(balances) : undefined;
+        }
+        applyRegistration((b?.certs ?? []) as any[]);
+        for (const e of rewardMapEntries(b?.directDeposits)) {
+            if (e.network && e.network !== t.network) sink.failures.push(`DirectDepositAddressesWithWrongNetwork: ${e.key.slice(0, 12)}… on ${e.network}, node is on ${t.network}`);
+            const r = isRegistered(e.key);
+            if (r === null) sink.reports.push(`direct deposit to ${e.key.slice(0, 12)}…: registration unknown`);
+            else if (!r) sink.failures.push(`DirectDepositAccountsMissing: ${e.key.slice(0, 12)}… is not registered`);
+        }
+        if (balances) {
+            for (const e of rewardMapEntries(b?.withdrawals)) balances.set(e.key, (balances.get(e.key) ?? 0n) - e.amount);
+            for (const e of rewardMapEntries(b?.directDeposits)) balances.set(e.key, (balances.get(e.key) ?? 0n) + e.amount);
+        }
+    }
 
     // ENTITIES withdrawals: partial withdrawals unless in legacy mode
     if (before) {

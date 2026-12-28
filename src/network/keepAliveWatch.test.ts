@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_KEEPALIVE_TIMEOUT_MS, keepAliveTimeoutMs, keepAliveVerdict } from "./keepAliveWatch";
+import { KeepAliveGate, DEFAULT_KEEPALIVE_TIMEOUT_MS, keepAliveTimeoutMs, keepAliveVerdict } from "./keepAliveWatch";
 
 describe("keep-alive reply deadline (bug 395)", () => {
     const base = { intervalMs: 10_000, timeoutMs: 60_000 };
@@ -26,5 +26,18 @@ describe("keep-alive reply deadline (bug 395)", () => {
         expect(keepAliveTimeoutMs(Number.NaN)).toBe(DEFAULT_KEEPALIVE_TIMEOUT_MS);
         expect(keepAliveTimeoutMs(90_000)).toBe(90_000);
         expect(keepAliveTimeoutMs(-1)).toBe(DEFAULT_KEEPALIVE_TIMEOUT_MS);
+    });
+
+    test("KeepAliveGate keeps one request in flight and requires the matching cookie", () => {
+        const mismatches: Array<{ expected: number | null; got: number }> = [];
+        const gate = new KeepAliveGate((expected, got) => mismatches.push({ expected, got }));
+        expect(gate.next()).toBe(1);
+        expect(gate.pending).toBe(1);
+        expect(gate.next()).toBeNull(); // one already in flight
+        expect(gate.response(2)).toBe(false); // mismatched cookie is a protocol error
+        expect(mismatches).toEqual([{ expected: 1, got: 2 }]);
+        expect(gate.response(1)).toBe(true);
+        expect(gate.pending).toBeNull();
+        expect(gate.next()).toBe(2);
     });
 });

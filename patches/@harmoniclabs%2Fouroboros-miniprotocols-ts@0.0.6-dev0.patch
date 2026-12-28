@@ -1,5 +1,29 @@
+diff --git a/dist/MiniProtocol/MiniProtocol.js b/dist/MiniProtocol/MiniProtocol.js
+index cb6a40a..67a6005 100644
+--- a/dist/MiniProtocol/MiniProtocol.js
++++ b/dist/MiniProtocol/MiniProtocol.js
+@@ -46,7 +46,8 @@ function isMiniProtocolNum(thing) {
+         thing === 7 || // "LocalStateQuery"
+         thing === 8 || // "KeepAlive";
+         thing === 9 || // "LocalTxMonitor";
+-        thing === 10 // "PeerSharing";
++        thing === 10 || // "PeerSharing";
++        thing === 19 // "leios-fetch" (protocol 19, CIP-0164)
+     );
+ }
+ function miniProtocolToNumber(protocol) {
+@@ -66,7 +67,8 @@ function isMiniProtocol(protocol) {
+             protocol === MiniProtocol.LocalTxSubmission ||
+             protocol === MiniProtocol.TxSubmission ||
+             protocol === MiniProtocol.LocalTxMonitor ||
+-            protocol === MiniProtocol.PeerSharing);
++            protocol === MiniProtocol.PeerSharing ||
++            protocol === 19);
+     }
+     else if (typeof protocol === "string") {
+         return isMiniProtocol(miniProtocolToNumber(protocol));
 diff --git a/dist/multiplexer/Multiplexer.js b/dist/multiplexer/Multiplexer.js
-index e2b2693407eeafc35d7901f72eb5495ab483d103..53417151e138a0a85401548d527fe86f9fc29db3 100644
+index e2b2693..3bf62e3 100644
 --- a/dist/multiplexer/Multiplexer.js
 +++ b/dist/multiplexer/Multiplexer.js
 @@ -161,7 +161,13 @@ var Multiplexer = /** @class */ (function () {
@@ -17,8 +41,24 @@ index e2b2693407eeafc35d7901f72eb5495ab483d103..53417151e138a0a85401548d527fe86f
              try {
                  for (var messages_1 = __values(messages), messages_1_1 = messages_1.next(); !messages_1_1.done; messages_1_1 = messages_1.next()) {
                      var _b = messages_1_1.value, header = _b.header, payload = _b.payload;
+@@ -390,6 +396,7 @@ function getInitialListeners(cfgListeneres) {
+         _a[MiniProtocol_1.MiniProtocol.KeepAlive] = [],
+         _a[MiniProtocol_1.MiniProtocol.LocalTxMonitor] = [],
+         _a[MiniProtocol_1.MiniProtocol.PeerSharing] = [],
++        _a[19] = [], // leios-fetch
+         _a.error = [],
+         _a.data = [],
+         _a.send = [],
+@@ -408,6 +415,7 @@ function getInitialListeners(cfgListeneres) {
+         MiniProtocol_1.MiniProtocol.KeepAlive,
+         MiniProtocol_1.MiniProtocol.LocalTxMonitor,
+         MiniProtocol_1.MiniProtocol.PeerSharing,
++        19, // leios-fetch
+         "error",
+         "data",
+         "send"
 diff --git a/dist/multiplexer/multiplexerMessage.js b/dist/multiplexer/multiplexerMessage.js
-index ecf0ddf7b0dd2fee4b7c6fc7e515662633e00aeb..e421a1ccc4a122eef650bb8e346913006d94fc17 100644
+index ecf0ddf..e421a1c 100644
 --- a/dist/multiplexer/multiplexerMessage.js
 +++ b/dist/multiplexer/multiplexerMessage.js
 @@ -60,9 +60,19 @@ function unwrapMultiplexerMessage(message) {
@@ -55,3 +95,17 @@ index ecf0ddf7b0dd2fee4b7c6fc7e515662633e00aeb..e421a1ccc4a122eef650bb8e34691300
 +    return { messages: messages, rest: message };
  }
 +exports.unwrapMultiplexerMessagesRest = unwrapMultiplexerMessagesRest;
+diff --git a/dist/protocols/handshake/HandshakeClient.js b/dist/protocols/handshake/HandshakeClient.js
+--- a/dist/protocols/handshake/HandshakeClient.js
++++ b/dist/protocols/handshake/HandshakeClient.js
+@@ -296,7 +296,9 @@ function normalizeProposeArg(arg, isN2N, opts) {
+     if (opts === void 0) { opts = defaultProposeOpts; }
+     if (typeof arg === "number")
+         return normalizeProposeArg({ networkMagic: arg }, isN2N);
+-    if ((0, HandshakeVersionTable_1.isVersionTableMap)(arg))
++    if (arg && typeof arg === "object" && Object.keys(arg).every(function (k) {
++        return /^[0-9]+$/.test(k) && arg[k] instanceof VersionData_1.VersionData;
++    }))
+         return (0, HandshakeVersionTable_1.normalizeVersionTableMap)(arg);
+     var allVersions = isN2N ? [
+         7, 8, 9, 10, 11, 12, 13, 14

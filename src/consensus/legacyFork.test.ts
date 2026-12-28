@@ -144,6 +144,7 @@ async function scenario(name: string, nWins: boolean): Promise<void> {
     orch = new ConsensusOrchestrator({
         networkMagic: 2, shelleyGenesisFile: "src/config/preview/shelley-genesis.json", syncFromGenesis: true,
         dbPath, sync: { quorum: 2 }, validation: { workers: 0 }, blockFetchBatch: { maxRangeBlocks: 16 },
+        consensus: { chainSelection: "legacy" },
     } as never, {
         getPeer: (id: string) => peers.get(id) ?? [...peers.values()].find((p) => p.peerId === id) ?? null,
         pickHotPeer: () => null,
@@ -369,7 +370,7 @@ async function txScenario(name: string, opts: { sqlWrites: boolean; praos: boole
     orch = new ConsensusOrchestrator({
         networkMagic: 2, shelleyGenesisFile: "src/config/preview/shelley-genesis.json", syncFromGenesis: true,
         network: "testnet", dbPath, sync: { quorum: 2 }, validation: { workers: 1 }, blockFetchBatch: { maxRangeBlocks: 16 },
-        ...(opts.praos ? { consensus: { chainSelection: "praos" } } : {}),
+        consensus: { chainSelection: opts.praos ? "praos" : "legacy" },
     } as never, {
         getPeer: (id: string) => peers.get(id) ?? [...peers.values()].find((p) => p.peerId === id) ?? null,
         pickHotPeer: () => null,

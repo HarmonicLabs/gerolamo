@@ -35,7 +35,7 @@ const d = <T>(def: Def<T>): Def<T> => def;
 
 export const SETTINGS = {
     // ---- instance
-    network: d<string>({ key: "networkName", flag: "network", kind: "enum", choices: ["preview", "preprod", "mainnet", "devnet"], default: "preprod", describe: "Network; picks the bundled config src/config/<network>/config.json", was: ["NETWORK"], group: "Instance" }),
+    network: d<string>({ key: "networkName", flag: "network", kind: "enum", choices: ["preview", "preprod", "mainnet", "devnet", "musashi"], default: "preprod", describe: "Network; picks the bundled config src/config/<network>/config.json", was: ["NETWORK"], group: "Instance" }),
     config: d<string | null>({ key: null, flag: "config", kind: "path", default: null, describe: "Instance config file merged over the network's bundled config.json", was: ["GEROLAMO_CONFIG_PATH"], group: "Instance" }),
     dbPath: d<string>({ key: "dbPath", flag: "db-path", kind: "path", default: "./.live/test.db", describe: "SQLite database file", was: ["DATABASE_URL", "GEROLAMO_DB_PATH"], group: "Instance" }),
     port: d<number>({ key: "port", flag: "port", kind: "int", default: 3030, describe: "HTTP port (API, /stats, dashboards)", was: ["PORT", "GEROLAMO_PORT"], group: "Instance" }),
@@ -65,7 +65,7 @@ export const SETTINGS = {
     blockStoreMode: d<string>({ key: "blockStoreMode", flag: "block-store-mode", kind: "enum", choices: ["mirror", "primary"], default: "primary", describe: "Block store role", was: ["GEROLAMO_BLOCK_STORE_MODE"], group: "Storage" }),
     relayStore: d<string>({ key: "relayStore", flag: "relay-store", kind: "enum", choices: ["sqlite", "chunks"], default: "sqlite", describe: "Store the N2N servers read blocks from", was: ["GEROLAMO_RELAY_STORE"], group: "Storage" }),
     blockFsync: d<string>({ key: "blockFsync", flag: "block-fsync", kind: "enum", choices: ["batch", "block", "none"], default: "batch", describe: "fsync policy for block files", was: ["GEROLAMO_BLOCK_FSYNC"], group: "Storage" }),
-    ledgerStore: d<string>({ key: "ledgerStore", flag: "ledger-store", kind: "enum", choices: ["sqlite", "dual", "lmdb"], default: "sqlite", describe: "Ledger state backend", was: ["GEROLAMO_LEDGER_STORE"], group: "Storage" }),
+    ledgerStore: d<string>({ key: "ledgerStore", flag: "ledger-store", kind: "enum", choices: ["sqlite", "dual", "lmdb"], default: "lmdb", describe: "Ledger state backend", was: ["GEROLAMO_LEDGER_STORE"], group: "Storage" }),
     ledgerDir: d<string | null>({ key: "ledgerDir", flag: "ledger-dir", kind: "path", default: null, describe: "LMDB ledger directory (default: <dir of db-path>/ledger)", was: ["GEROLAMO_LEDGER_DIR"], group: "Storage" }),
     ledgerSqlWrites: d<boolean>({ key: "ledgerSqlWrites", flag: "ledger-sql-writes", kind: "bool", default: true, describe: "Also write ledger state to SQLite in lmdb mode", was: ["GEROLAMO_LEDGER_SQL_WRITES"], group: "Storage" }),
     ledgerKeepEpochs: d<number>({ key: "ledgerKeepEpochs", flag: "ledger-keep-epochs", kind: "int", default: 30, describe: "Epochs of report history kept (at least 4)", was: ["GEROLAMO_LEDGER_KEEP_EPOCHS"], group: "Storage" }),
@@ -82,10 +82,11 @@ export const SETTINGS = {
 
     // ---- consensus
     experimentalHardForks: d<boolean | null>({ key: "experimentalHardForksEnabled", flag: "experimental-hard-forks", kind: "bool", default: null, describe: "Make the Dijkstra era reachable", was: ["GEROLAMO_EXPERIMENTAL_HARD_FORKS"], group: "Consensus" }),
-    chainSelection: d<string>({ key: "consensus.chainSelection", flag: "chain-selection", kind: "enum", choices: ["legacy", "shadow", "praos"], default: "legacy", describe: "Chain selection", was: ["GEROLAMO_CHAIN_SELECTION"], group: "Consensus" }),
+    chainSelection: d<string>({ key: "consensus.chainSelection", flag: "chain-selection", kind: "enum", choices: ["legacy", "shadow", "praos"], default: "praos", describe: "Chain selection", was: ["GEROLAMO_CHAIN_SELECTION"], group: "Consensus" }),
     consensusMode: d<string>({ key: "consensus.mode", flag: "consensus-mode", kind: "enum", choices: ["praos", "genesis"], default: "praos", describe: "Consensus mode", was: ["GEROLAMO_CONSENSUS_MODE"], group: "Consensus" }),
     csj: d<boolean>({ key: "consensus.csj", flag: "csj", kind: "bool", default: true, describe: "ChainSync Jumping in genesis mode", was: ["GEROLAMO_CSJ"], group: "Consensus" }),
     deferVrf: d<boolean>({ key: "consensus.deferVrf", flag: "defer-vrf", kind: "bool", default: true, describe: "Defer VRF checks of epoch-boundary headers (off: hold them)", was: ["GEROLAMO_DEFER_VRF"], group: "Consensus" }),
+    nonceStartCheck: d<boolean>({ key: "consensus.nonceStartCheck", flag: "nonce-start-check", kind: "bool", default: true, describe: "Verify the stored epoch-start nonce state against the block store at startup (one epoch-1 header replay)", group: "Consensus" }),
     rulesAhead: d<boolean>({ key: "consensus.rulesAhead", flag: "rules-ahead", kind: "bool", default: true, describe: "Run ledger rules ahead in workers", was: ["GEROLAMO_RULES_AHEAD"], group: "Consensus" }),
     govRules: d<string>({ key: "consensus.govRules", flag: "gov-rules", kind: "enum", choices: ["strict", "report"], default: "strict", describe: "Governance rules: reject, or only report, violations", was: ["GEROLAMO_GOV_RULES"], group: "Consensus" }),
 

@@ -14,11 +14,13 @@ import { toHex } from "@harmoniclabs/uint8array-utils";
  * Conway epoch without a local record is fetched externally and reported.
  */
 import { sql } from "../sql";
+import { isDijkstraEnabled } from "./hfc/experimental";
 import { ledgerGov, ledgerGovReads, sqlLedgerWrites } from "../ledger/nodeLedgerStore";
 import { storeEpochParams } from "./epochParams";
 import type { SqlClient } from "../db";
 import { logger } from "../utils/logger";
 import { costModelsToJson } from "@harmoniclabs/cardano-costmodels-ts";
+import { alonzoGenesisCostModels } from "../ledger/genesisState";
 
 /** ledger-ts partial ProtocolParameters field → Blockfrost-shaped key + value mapping */
 const FIELD_MAP: Record<string, string> = {
@@ -210,7 +212,8 @@ export function alonzoGenesisRaw(g: any): Record<string, unknown> {
     if (g.maxValueSize != null) out.max_val_size = String(g.maxValueSize);
     if (g.collateralPercentage != null) out.collateral_percent = Number(g.collateralPercentage);
     if (g.maxCollateralInputs != null) out.max_collateral_inputs = Number(g.maxCollateralInputs);
-    if (g.costModels) out.cost_models = { ...g.costModels };
+    const cm = alonzoGenesisCostModels(g);
+    if (cm && Object.keys(cm).length) out.cost_models = cm;
     return out;
 }
 
@@ -332,7 +335,7 @@ export async function applyEraGenesis(raw: Record<string, unknown>, prevMajor: n
         const g = await Bun.file(files.conway).json().catch(() => null);
         if (g) merge(conwayGenesisRaw(g, raw.cost_models), "Conway");
     }
-    if (prevMajor < 12 && major >= 12 && files.dijkstra) {
+    if (prevMajor < 12 && major >= 12 && files.dijkstra && isDijkstraEnabled()) {
         const g = await Bun.file(files.dijkstra).json().catch(() => null);
         if (g) merge(dijkstraGenesisRaw(g, raw.cost_models), "Dijkstra");
     }

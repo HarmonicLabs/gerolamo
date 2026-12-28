@@ -46,6 +46,9 @@ export interface N2NServerOptions {
     store?: RelayChainStore;
     /** Peers to hand out on MsgShareRequest. Omit to answer with an empty list. */
     sharePeers?: SharePeersProvider;
+    /** Handshake fields advertised on accepts; pass nodeRole.initiatorOnly()/peerSharingAdvertised(). Default the legacy true/true. */
+    initiatorOnlyDiffusionMode?: boolean;
+    peerSharing?: boolean;
     /** Pull the connecting peers' transactions into this mempool (block producers). Omit to ignore tx-submission. */
     mempool?: TxSubmissionMempool;
     /** N2N over WebSocket for browser nodes. */
@@ -250,6 +253,8 @@ function attachClient(
 
     const handshake = new N2NHandshakeResponder(mplexer, {
         networkMagic: options.networkMagic,
+        initiatorOnlyDiffusionMode: options.initiatorOnlyDiffusionMode,
+        peerSharing: options.peerSharing,
         onAccepted: ({ versionNumber, remoteVersionData }) => {
             if (client.handshakeTimer) clearTimeout(client.handshakeTimer);
             client.handshakeTimer = undefined;
@@ -274,7 +279,7 @@ function attachClient(
                 peer: `${peer} (inbound)`,
             });
             client.keepAlive = new N2NKeepAliveHost(mplexer);
-            client.peerSharing = new N2NPeerSharingHost(mplexer, options.sharePeers ?? (() => []));
+            if (options.peerSharing !== false) client.peerSharing = new N2NPeerSharingHost(mplexer, options.sharePeers ?? (() => []));
             if (options.lightQuery) client.lightQuery = new N2NLightQueryHost(mplexer, options.lightQuery, peer);
             if (options.mempool) client.txSubmission = new N2NTxSubmissionHost(mplexer, { mempool: options.mempool, peer });
             log.info(`N2N handshake ok ${peer} version=${versionNumber}`);

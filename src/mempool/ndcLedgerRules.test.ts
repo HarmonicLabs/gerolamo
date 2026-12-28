@@ -12,6 +12,7 @@ import type { EpochBodyParams } from "../consensus/epochParams";
 import type { GovLedgerView } from "../consensus/governance/govRules";
 import { getEpochNetwork, setEpochNetwork, EPOCH_GEOMETRY } from "../utils/epochFromSlotCalculations";
 import { ValidatingMempool, type MempoolLedgerView } from "./ValidatingMempool";
+import type { MempoolPlutusResult } from "./plutusJob";
 import { ALL_INPUTS_SPENT } from "./applyTxErr";
 import { forecastHorizonSlot, maxRefScriptSizePerTx, MAX_REF_SCRIPT_SIZE_PER_TX } from "./conwayMempoolRules";
 
@@ -163,5 +164,26 @@ describe("node-diversity-conformance ledger-rules fixes", () => {
         const vkeys = (invalid!.array[1] as CborArray).array.map((b) => Buffer.from((b as CborBytes).bytes).toString("hex"));
         expect(vkeys).toEqual(["d59ec5ed32f67079f20d0e0d4146d7f19db515836adeb3956a739b62ff9d489f"]);
         expect(utxow.some((x) => tagOf(x) === 2)).toBe(false); // MissingVKeyWitnessesUTXOW
+    });
+
+    test("the phase-2 verdict is re-evaluated at a new slot, not cached across revalidation", async () => {
+        let calls = 0;
+        const verdicts: Array<"passed" | "failed"> = ["passed", "failed"];
+        const pool = {
+            verifyWitnesses: async (job: any) => ({ ok: job.items.map(() => true) }),
+            evaluateMempoolPlutus: async (): Promise<MempoolPlutusResult> => {
+                const verdict = verdicts[Math.min(calls++, verdicts.length - 1)]!;
+                return { verdict, detail: null, evaluated: 1, ms: 0 };
+            },
+        } as any;
+        const mp = new ValidatingMempool({ view: view(UTXO_00274), pool, rejectFailedPlutus: false, rejectUncheckedPlutus: false });
+        expect((await mp.addTx(fromHex(TX_00274))).ok).toBe(true);
+        expect(calls).toBe(1);
+        // same slot: the verdict is reused
+        expect((await mp.snapshotForBlock(0n)).length).toBe(1);
+        expect(calls).toBe(1);
+        // new slot: phase 2 runs again and the now-failing transaction is not forged
+        expect((await mp.snapshotForBlock(1n)).length).toBe(0);
+        expect(calls).toBe(2);
     });
 });

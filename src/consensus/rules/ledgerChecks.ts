@@ -14,6 +14,7 @@ import type { ResolvedUtxo } from "./resolvedUtxo";
 import { utxoRefOf } from "./resolvedUtxo";
 import type { UnitMap } from "./value";
 import { typedCredHexOf } from "../../db/stakeCred";
+import { firstSlotOfEpoch, getEpochNetwork, stabilityWindowSlots, type EpochNetwork } from "../../utils/epochFromSlotCalculations";
 
 export interface RuleSink {
     failures: string[];
@@ -628,4 +629,304 @@ export function datumHashesOf(refs: readonly any[], resolved: ReadonlyMap<string
 export function checkHeaderProtVer(sink: RuleSink, era: number, network: string, headerMajor: number | null, currentMajor: number | null): void {
     if (era < 7 || network !== "mainnet" || headerMajor == null || currentMajor == null) return;
     if (headerMajor > currentMajor + 1) sink.failures.push(`HeaderProtVerTooHigh: header protocol ${headerMajor} > ${currentMajor + 1}`);
+}
+
+// ---------------------------------------------------------------- block size (BBODY / chain limits)
+
+export interface BlockSizes {
+    /** The serialised header element (the block array's first item), in bytes. */
+    headerSize: number;
+    /** The serialised block body group (all fields after the header), in bytes. */
+    bodySize: number;
+}
+
+/**
+ * `blockBodySize` / `len(header)` of a Shelley→Conway block from its block-array bytes: the
+ * ledger measures the body as `encCBORGroup` (the concatenated body fields, no array header);
+ * the header limit is the serialised header element. Null when the bytes cannot be sliced.
+ */
+export function blockSizesOf(blockBytes: Uint8Array): BlockSizes | null {
+    try {
+        const root: any = Cbor.parseLazy(blockBytes);
+        if (!root || !Array.isArray(root.array) || root.array.length < 2) return null;
+        const headerSize = root.array[0]?.length;
+        if (typeof headerSize !== "number") return null;
+        let bodySize = 0;
+        for (let i = 1; i < root.array.length; i++) {
+            const len = root.array[i]?.length;
+            if (typeof len !== "number") return null;
+            bodySize += len;
+        }
+        return { headerSize, bodySize };
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Shelley→Conway BBODY and block-size limits: the header's `blockBodySize` equals the actual
+ * serialised body (`WrongBlockBodySizeBBODY`), the header is within `maxBlockHeaderSize`, and the
+ * body is within `maxBlockBodySize` (Dingo envelope_validation.go validateBlockSizes).
+ */
+export function checkBlockSizes(
+    sink: RuleSink,
+    t: { era: number; blockBytes?: Uint8Array | null; declaredBodySize?: number | null; maxBlockHeaderSize?: number | null; maxBlockBodySize?: number | null },
+): void {
+    if (t.era < 2 || t.era > 7) return;
+    const sizes = t.blockBytes ? blockSizesOf(t.blockBytes) : null;
+    if (!sizes) {
+        sink.reports.push("BBODY block size not checked: raw block bytes unavailable");
+        return;
+    }
+    if (t.maxBlockHeaderSize != null && t.maxBlockHeaderSize > 0 && sizes.headerSize > t.maxBlockHeaderSize) {
+        sink.failures.push(`BlockHeaderSizeTooBig: header size ${sizes.headerSize} > maxBlockHeaderSize ${t.maxBlockHeaderSize}`);
+    }
+    if (t.declaredBodySize == null) {
+        sink.reports.push("WrongBlockBodySizeBBODY not checked: header body size unavailable");
+    } else if (t.declaredBodySize !== sizes.bodySize) {
+        sink.failures.push(`WrongBlockBodySizeBBODY: header declares ${t.declaredBodySize}, actual body size is ${sizes.bodySize}`);
+    }
+    if (t.maxBlockBodySize != null && t.maxBlockBodySize > 0 && sizes.bodySize > t.maxBlockBodySize) {
+        sink.failures.push(`BlockBodySizeTooBig: body size ${sizes.bodySize} > maxBlockBodySize ${t.maxBlockBodySize}`);
+    }
+}
+
+// ---------------------------------------------------------------- classic PPUP (Shelley→Babbage)
+
+export interface PpupUpdateEntry {
+    /** Proposed `protocolVersion` (map key 14), when present. */
+    protocolVersion?: { major: number; minor: number };
+    /** Proposed cost-model languages (map key 18) with their parameter counts. */
+    costModels?: Array<{ language: number; length: number }>;
+}
+
+export interface PpupUpdate {
+    /** Target epoch of the `Update` (body map key 6's second element). */
+    targetEpoch: number;
+    /** Genesis key hash (lower-case hex) → proposed parameter fields. */
+    updates: Map<string, PpupUpdateEntry>;
+}
+
+/** Decode body map key 6 `[ { genesis_key: update }, target_epoch ]` straight from the body bytes. */
+export function decodeLegacyPpupUpdate(bodyBytes: Uint8Array): PpupUpdate | null {
+    let root: any;
+    try {
+        root = Cbor.parse(bodyBytes);
+    } catch {
+        return null;
+    }
+    if (!(root instanceof CborMap)) return null;
+    let rawUpdate: any = null;
+    for (const { k, v } of root.map) if (k instanceof CborUInt && Number(k.num) === 6) rawUpdate = v;
+    if (!(rawUpdate instanceof CborArray) || rawUpdate.array.length < 2) return null;
+    const [proposals, epochObj] = rawUpdate.array;
+    if (!(proposals instanceof CborMap) || !(epochObj instanceof CborUInt)) return null;
+    const updates = new Map<string, PpupUpdateEntry>();
+    for (const { k, v } of proposals.map) {
+        if (!(k instanceof CborBytes) || !(v instanceof CborMap)) continue;
+        const entry: PpupUpdateEntry = {};
+        for (const { k: fieldObj, v: fieldVal } of v.map) {
+            if (!(fieldObj instanceof CborUInt)) continue;
+            const field = Number(fieldObj.num);
+            if (field === 14 && fieldVal instanceof CborArray && fieldVal.array.length >= 2) {
+                const [majorObj, minorObj] = fieldVal.array;
+                if (majorObj instanceof CborUInt && minorObj instanceof CborUInt) {
+                    entry.protocolVersion = { major: Number(majorObj.num), minor: Number(minorObj.num) };
+                }
+            } else if (field === 18 && fieldVal instanceof CborMap) {
+                const models: Array<{ language: number; length: number }> = [];
+                for (const { k: langObj, v: modelObj } of fieldVal.map) {
+                    if (langObj instanceof CborUInt && modelObj instanceof CborArray) models.push({ language: Number(langObj.num), length: modelObj.array.length });
+                }
+                entry.costModels = models;
+            }
+        }
+        updates.set(toHex(k.bytes).toLowerCase(), entry);
+    }
+    return { targetEpoch: Number(epochObj.num), updates };
+}
+
+export interface PpupCheckInput {
+    era: number;
+    slot: bigint;
+    /** Epoch the block belongs to (the ledger's current epoch for the voting window). */
+    currentEpoch: number | null;
+    protocolMajor: number | null;
+    protocolMinor: number | null;
+    update: PpupUpdate;
+    /** Genesis key hash (lower hex) → its delegate key hash at the block's slot. */
+    genesisDelegs: ReadonlyMap<string, string> | null | undefined;
+    /** Key hashes with a verified vkey witness in the transaction. */
+    provenKeys: ReadonlySet<string>;
+    network?: EpochNetwork;
+}
+
+/**
+ * Shelley→Babbage PPUP rule (cardano-ledger Shelley/Rules/Ppup.hs + Shelley/UTxO.hs
+ * witsVKeyNeededGenDelegs): update keys are current genesis keys and each one's delegate signed
+ * (`NonGenesisUpdatePPUP`); the protocol version follows `pvCanFollow` (`PVCannotFollowPPUP`);
+ * the target epoch matches the current or next epoch by the no-return point (`PPUpdateWrongEpoch`);
+ * cost models use the era's languages with their exact parameter counts.
+ */
+export function checkClassicProtocolParameterUpdates(sink: RuleSink, t: PpupCheckInput): void {
+    if (t.era < 2 || t.era > 6) return;
+    const hasKey = (k: string): boolean => t.provenKeys.has(k) || t.provenKeys.has(k.toLowerCase());
+    if (t.genesisDelegs == null) {
+        sink.reports.push("NonGenesisUpdatePPUP not checked: genesis delegation state unavailable");
+    } else {
+        for (const gk of t.update.updates.keys()) {
+            const lower = gk.toLowerCase();
+            const delegate = t.genesisDelegs.get(lower) ?? t.genesisDelegs.get(gk);
+            if (!delegate) {
+                sink.failures.push(`NonGenesisUpdatePPUP: update key ${lower.slice(0, 12)}… is not a current genesis key`);
+            } else if (!hasKey(delegate)) {
+                sink.failures.push(`NonGenesisUpdatePPUP: update for genesis key ${lower.slice(0, 12)}… lacks a vkey witness from its delegate ${delegate.slice(0, 12)}…`);
+            }
+        }
+    }
+    for (const [gk, entry] of t.update.updates) {
+        if (entry.protocolVersion) {
+            if (t.protocolMajor == null) {
+                sink.reports.push(`PVCannotFollowPPUP not checked for ${gk.slice(0, 12)}…: current protocol version unknown`);
+            } else {
+                const curM = t.protocolMajor, curMin = t.protocolMinor ?? 0;
+                const p = entry.protocolVersion;
+                const follows = (p.major === curM + 1 && p.minor === 0) || (p.major === curM && p.minor === curMin + 1);
+                if (!follows) sink.failures.push(`PVCannotFollowPPUP: proposed ${p.major}.${p.minor} cannot follow ${curM}.${curMin}`);
+            }
+        }
+        if (t.era >= 5 && entry.costModels && entry.costModels.length > 0) {
+            if (t.protocolMajor == null) {
+                sink.reports.push(`ProtocolParameterUpdateCostModelError not checked for ${gk.slice(0, 12)}…: protocol major unknown`);
+            } else if (t.protocolMajor < 9) {
+                // Alonzo knows only PlutusV1 (166); Babbage adds PlutusV2 (175); cardano-ledger
+                // ValidateClassicCostModelUpdate rejects unknown languages and wrong counts.
+                const expected: Record<number, number> = t.era === 5 ? { 0: 166 } : { 0: 166, 1: 175 };
+                for (const cm of entry.costModels) {
+                    const want = expected[cm.language];
+                    if (want == null) sink.failures.push(`ProtocolParameterUpdateCostModelError: unknown cost model language ${cm.language}`);
+                    else if (cm.length !== want) sink.failures.push(`ProtocolParameterUpdateCostModelError: cost model language ${cm.language} has ${cm.length} parameters, expected ${want}`);
+                }
+            }
+        }
+    }
+    if (t.currentEpoch == null) {
+        sink.reports.push("PPUpdateWrongEpoch not checked: epoch unknown");
+        return;
+    }
+    const network = t.network ?? getEpochNetwork();
+    const nextStart = firstSlotOfEpoch(t.currentEpoch + 1, network);
+    const tooLate = nextStart - 2n * BigInt(stabilityWindowSlots(network));
+    const forNextEpoch = t.slot >= tooLate;
+    const expected = t.currentEpoch + (forNextEpoch ? 1 : 0);
+    if (t.update.targetEpoch !== expected) {
+        sink.failures.push(`PPUpdateWrongEpoch: targets epoch ${t.update.targetEpoch}, expected epoch ${expected} (${forNextEpoch ? "VoteForNextEpoch" : "VoteForThisEpoch"}, current epoch ${t.currentEpoch})`);
+    }
+}
+
+// ---------------------------------------------------------------- MIR certificates (Shelley→Babbage DELEG/UTXOW)
+
+export interface MirCheckInput {
+    era: number;
+    slot: bigint;
+    currentEpoch: number | null;
+    protocolMajor: number | null;
+    certs: readonly any[];
+    /** Genesis key hash (lower hex) → its delegate key hash at the block's slot. */
+    genesisDelegs?: ReadonlyMap<string, string> | null;
+    quorum?: number | null;
+    provenKeys: ReadonlySet<string>;
+    /** Pending instantaneous rewards keyed `${source}:${typedCredHex}`; mutated by certs in order. */
+    pendingMir?: Map<string, bigint> | null;
+    network?: EpochNetwork;
+}
+
+/** `source` / `destination` / amount-entry readers of a ledger-ts MoveInstantRewardsCert. */
+function mirSource(cert: any): 0 | 1 {
+    return Number(cert?.source ?? cert?.pot ?? 0) === 1 ? 1 : 0;
+}
+function mirEntries(dest: any): Array<{ credHex: string | null; amount: bigint }> | null {
+    if (!Array.isArray(dest)) return null;
+    return dest.map((e: any) => {
+        const cred = e?.stakeCredentials ?? e?.stakeCreds ?? e?.credential;
+        return { credHex: cred ? typedCredHexOf(cred) : null, amount: BigInt(String(e?.amount ?? 0)) };
+    });
+}
+function mirTransferAmount(dest: any): bigint {
+    if (dest == null) return 0n;
+    if (typeof dest === "object" && typeof dest?.toString === "function" && !Array.isArray(dest)) return BigInt(dest.toString());
+    return BigInt(dest);
+}
+
+/**
+ * Shelley→Babbage MIR DELEG/UTXOW predicates (Shelley/Rules/Deleg.hs, Shelley/Rules/Utxow.hs):
+ * before Alonzo no pot-to-pot transfer (`MIRTransferNotCurrentlyAllowed`) and no negative delta
+ * (`MIRNegativesNotCurrentlyAllowed`); from Alonzo a delta that drives the pending rewards below
+ * zero fails `MIRProducesNegativeUpdate` (or `PendingInstantaneousRewardsUnavailableError` when
+ * pending state is unknown); certs must be before the epoch's stability-window cutoff
+ * (`MIRCertificateTooLateinEpochDELEG`); a cert needs the delegate quorum's signatures
+ * (`MIRInsufficientGenesisSigsUTXOW`).
+ */
+export function checkMirCertificates(sink: RuleSink, t: MirCheckInput): void {
+    if (t.era < 2 || t.era > 6) return;
+    const certs = t.certs.filter((c) => Number(c?.certType) === 6);
+    if (certs.length === 0) return;
+    const network = t.network ?? getEpochNetwork();
+    if (t.currentEpoch != null) {
+        const tooLate = firstSlotOfEpoch(t.currentEpoch + 1, network) - BigInt(stabilityWindowSlots(network));
+        if (t.slot >= tooLate) sink.failures.push(`MIRCertificateTooLateinEpochDELEG: slot ${t.slot} >= cutoff ${tooLate}`);
+    } else {
+        sink.reports.push("MIRCertificateTooLateinEpochDELEG not checked: epoch unknown");
+    }
+    const allowed = t.protocolMajor == null ? null : t.protocolMajor > 4;
+    for (const cert of certs) {
+        const source = mirSource(cert);
+        const dest = cert?.destination;
+        const entries = mirEntries(dest);
+        if (entries == null) {
+            const amount = mirTransferAmount(dest);
+            if (allowed === false) {
+                sink.failures.push(`MIRTransferNotCurrentlyAllowed: pot-to-pot transfer of ${amount} (source ${source})`);
+            } else if (allowed === true) {
+                if (amount < 0n) sink.failures.push(`MIRNegativeTransfer: source ${source} transfer ${amount} is negative`);
+            } else {
+                sink.reports.push(`MIRTransferNotCurrentlyAllowed not checked: protocol major unknown`);
+            }
+            continue;
+        }
+        if (allowed === false) {
+            for (const e of entries) if (e.amount < 0n) sink.failures.push(`MIRNegativesNotCurrentlyAllowed: negative delta ${e.amount} for ${e.credHex ?? "unknown credential"} (source ${source})`);
+            continue;
+        }
+        if (allowed === null) {
+            if (entries.some((e) => e.amount < 0n)) sink.reports.push(`MIRNegativesNotCurrentlyAllowed not checked: protocol major unknown`);
+            continue;
+        }
+        for (const e of entries) {
+            if (!e.credHex) {
+                sink.reports.push(`MIRProducesNegativeUpdate not checked: MIR entry credential could not be decoded (source ${source})`);
+                continue;
+            }
+            const key = `${source}:${e.credHex}`;
+            const cur = t.pendingMir ? t.pendingMir.get(key) ?? 0n : 0n;
+            const next = cur + e.amount;
+            if (next < 0n) {
+                if (!t.pendingMir) sink.failures.push(`PendingInstantaneousRewardsUnavailableError: pending rewards for ${e.credHex.slice(0, 12)}… (source ${source}) unknown, delta ${e.amount}`);
+                else sink.failures.push(`MIRProducesNegativeUpdate: pending ${cur} + delta ${e.amount} = ${next} for ${e.credHex.slice(0, 12)}… (source ${source})`);
+            } else if (t.pendingMir) {
+                t.pendingMir.set(key, next);
+            }
+        }
+    }
+    if (t.genesisDelegs == null || t.quorum == null) {
+        sink.reports.push("MIRInsufficientGenesisSigsUTXOW not checked: genesis delegation state or quorum unavailable");
+        return;
+    }
+    const delegates = new Set<string>();
+    for (const d of t.genesisDelegs.values()) delegates.add(d.toLowerCase());
+    let signed = 0;
+    for (const d of delegates) if (t.provenKeys.has(d) || t.provenKeys.has(d.toUpperCase())) signed++;
+    if (signed < t.quorum) {
+        sink.failures.push(`MIRInsufficientGenesisSigsUTXOW: provided ${signed} genesis delegate signature(s), required ${t.quorum}`);
+    }
 }

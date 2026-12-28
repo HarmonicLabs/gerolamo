@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { TxOut } from "@harmoniclabs/cardano-ledger-ts";
 import { initSql, sql } from "./sql";
 import { applyInvalidTransaction, buildUtxoRowForOutput, ensureInitialized, flushPendingUtxoWrites } from "./db";
+import { recentOutputs, rememberRecentOutput } from "./db/recentOutputs";
 
 // Bug 353: a phase-2-invalid transaction's collateral return was written in its own form
 // (no lovelace entry in `assets`, a `collateral_return` flag, datum and reference script dropped);
@@ -34,6 +35,27 @@ describe("applyInvalidTransaction", () => {
         expect(j.assets[policy]).toEqual({ "": "100" });
         expect(j.inline_datum).toBeDefined();
         expect(String(rows[0]![2])).toBe("5000000");
+    });
+});
+
+describe("applyInvalidTransaction: the collateral leaves the recent-outputs cache (report issue 4)", () => {
+    test("a spent collateral input is not resolvable from the cache after its block", async () => {
+        const colHash = "ab".repeat(32);
+        const colRef = `${colHash}:0`;
+        await sql`INSERT INTO utxo (utxo_ref, tx_out, tx_hash, lovelace) VALUES (${colRef}, ${"{}"}, ${colHash}, ${4000000})`;
+        rememberRecentOutput({ utxo_ref: colRef, tx_out: "{}", tx_hash: colHash, lovelace: 4_000_000n } as any);
+        expect(recentOutputs.has(colRef)).toBe(true);
+        const body: any = {
+            hash: { toString: () => "ef".repeat(32) },
+            collateralInputs: [{ utxoRef: { id: { toString: () => colHash }, index: 0 } }],
+            collateralReturn: null,
+            outputs: [],
+            totCollateral: 4_000_000n,
+        };
+        await applyInvalidTransaction(body, new Uint8Array(32).fill(9));
+        // Before the fix the cache kept serving the spent collateral (rulesQueries reads it first),
+        // so the mempool revalidation kept the is_valid:false entry and admission accepted it again.
+        expect(recentOutputs.has(colRef)).toBe(false);
     });
 });
 

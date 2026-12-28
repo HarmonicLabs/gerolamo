@@ -126,6 +126,27 @@ const typedCred = (c: any): string => {
     throw new Error(`genesis staking: unreadable credential ${JSON.stringify(c)}`);
 };
 
+/**
+ * The Shelley genesis injection data: top-level `initialFunds` / `staking` plus the
+ * `extraConfig.{initialFunds,stakePools,stakeCredentials}.data` overlay (Musashi).
+ */
+export function genesisInjection(sh: any): { initialFunds: Record<string, string | number>; stakePools: Record<string, any>; stake: Record<string, string> } {
+    const data = (x: any) => (x && typeof x === "object" && "data" in x ? x.data : x) ?? {};
+    const ex = (sh as any)?.extraConfig ?? {};
+    return {
+        initialFunds: { ...((sh?.initialFunds ?? {}) as Record<string, string | number>), ...(data(ex.initialFunds) as Record<string, string | number>) },
+        stakePools: { ...((sh?.staking?.pools ?? {}) as Record<string, any>), ...(data(ex.stakePools) as Record<string, any>) },
+        stake: { ...((sh?.staking?.stake ?? {}) as Record<string, string>), ...(data(ex.stakeCredentials) as Record<string, string>) },
+    };
+}
+
+/** Alonzo `extraConfig.costModels` overlays the top-level models per language (`alonzoInjectCostModels`). */
+export function alonzoGenesisCostModels(g: any): Record<string, any> | undefined {
+    const top = g?.costModels, extra = g?.extraConfig?.costModels;
+    if (top == null && extra == null) return undefined;
+    return { ...(top ?? {}), ...(extra ?? {}) };
+}
+
 /** Byron's `genesisUtxo` as UTxO records (the same record form the SQLite seed and the importer write). */
 function byronGenesisRecords(byron: any): UtxoRecord[] {
     const out: UtxoRecord[] = [];
@@ -182,13 +203,12 @@ export async function buildGenesisLedgerState(inp: GenesisInputs): Promise<Genes
             for (const u of stash) avvmReturned += BigInt(u.lovelace!);
             utxos = utxos.filter((u) => !gone.has(u.utxo_ref));
         } else if (stash.length) warnings.push(`${stash.length} AVVM output(s) stashed at genesis are returned at the Allegra boundary`);
-        // 3. injectIntoTestState of the start era: initial funds, then staking
-        const funds = Object.entries((sh.initialFunds ?? {}) as Record<string, string | number>);
-        const staking = sh.staking ?? {};
-        const stakePools = Object.entries((staking.pools ?? {}) as Record<string, any>);
-        const stake = Object.entries((staking.stake ?? {}) as Record<string, string>);
+        // 3. injectIntoTestState of the start era: initial funds, then staking (extraConfig overlay included)
+        const inj = genesisInjection(sh);
+        const funds = Object.entries(inj.initialFunds);
+        const stakePools = Object.entries(inj.stakePools);
+        const stake = Object.entries(inj.stake);
         if (mainnet && (funds.length || stakePools.length || stake.length)) throw new Error("genesis state: injection of initial funds or staking is not possible on mainnet (protectMainnet)");
-        if (startEra >= 4 && inp.alonzo?.extraConfig?.costModels) throw new Error("genesis state: the Alonzo genesis extraConfig cost-model override (alonzoInjectCostModels) is not supported");
         if (startEra >= 6 && (Object.keys(inp.conway?.initialDReps ?? {}).length || Object.keys(inp.conway?.delegs ?? {}).length)) warnings.push("Conway genesis initialDReps / delegs: seeded by the governance boundary (seedGovernance, chainStartsInConway)");
         if (funds.length) {
             const { buildUtxoRowForOutput } = await import("../db");
@@ -207,7 +227,7 @@ export async function buildGenesisLedgerState(inp: GenesisInputs): Promise<Genes
             const m0 = rationalFromDecimal(String(p.margin ?? 0));
             const gcd = (a: bigint, b: bigint): bigint => (b === 0n ? a : gcd(b, a % b));
             const gm = gcd(m0.num, m0.den) || 1n, m = { num: m0.num / gm, den: m0.den / gm }; // a Haskell Rational is normalised
-            const ra = p.rewardAccount ?? {};
+            const ra = p.rewardAccount ?? p.accountAddress ?? {};
             pools.push({ poolId: id.toLowerCase(), vrf: String(p.vrf).toLowerCase(), params: { pledge: String(p.pledge ?? 0), cost: String(p.cost ?? 0), marginNum: String(m.num), marginDen: String(m.den), rewardAccount: typedCred(ra.credential ?? ra), owners: ((p.owners ?? []) as string[]).map((o) => String(o).toLowerCase()) } });
         }
         const poolIds = new Set(pools.map((p) => p.poolId));

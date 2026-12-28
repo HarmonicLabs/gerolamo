@@ -93,17 +93,14 @@ export class LocalTxSubmitHost {
             return;
         }
         const submittedEra = tx.era == null ? CONWAY_ERA_INDEX : tx.era;
-        if (tx.era != null && tx.era !== CONWAY_ERA_INDEX && tx.era !== 7) {
-            this.sendBytes(rejectMessageBytes([LedgerF.mempoolFailure(`transactions of era ${tx.era} are not accepted in the current era`)], submittedEra));
-            return;
-        }
         const mempool = getMempool();
         if (!mempool) {
-            this.sendBytes(await appendUnvalidated(tx.bytes));
+            // Fail closed (audit slice 5): no validating mempool, no admission.
+            this.sendBytes(rejectMessageBytes([LedgerF.mempoolFailure("validating mempool unavailable")], submittedEra));
             return;
         }
         try {
-            const r = await mempool.addTx(tx.bytes, "n2c");
+            const r = await mempool.addTx(tx.bytes, "n2c", tx.era);
             this.sendBytes(r.ok ? ACCEPT_MESSAGE : rejectMessageBytes(r.failures, submittedEra));
         } catch (err) {
             log.error("LocalTxSubmit validation failed:", err);

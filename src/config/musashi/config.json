@@ -1,0 +1,83 @@
+{
+    "network": "musashi",
+    "networkMagic": 164,
+    "role": "data",
+    "byronGenesisFile": "./src/config/musashi/byron-genesis.json",
+    "byronGenesisHash": "10d7ef74da351f6cd10fe0ecc9ba1f47bcc8090546554dc0c6f8b0f21c53dd4a",
+    "shelleyGenesisFile": "./src/config/musashi/shelley-genesis.json",
+    "shelleyGenesisHash": "a0aac062aed85247f04533125d9863e8a1d6c919626b4c8689cde7ca9363a79b",
+    "alonzoGenesisFile": "./src/config/musashi/alonzo-genesis.json",
+    "alonzoGenesisHash": "a0f11e3609a551b5f6cb8feeeea30cb5b70839ec9dffcd726a5323a1e3f3b12a",
+    "conwayGenesisFile": "./src/config/musashi/conway-genesis.json",
+    "conwayGenesisHash": "4eed0a59ce416b2312635588806088fe088d79046b24da37b3e8bd6d9e63c1f1",
+    "dijkstraGenesisFile": "./src/config/musashi/dijkstra-genesis.json",
+    "dijkstraGenesisHash": "62db904f6b629c4958faf8b322e25a273b2da0a176f351924437af7e9f141f23",
+    "topologyFile": "./src/config/musashi/topology.json",
+    "ExperimentalHardForksEnabled": true,
+    "experimentalHardForksEnabled": true,
+    "TestShelleyHardForkAtEpoch": 0,
+    "TestAllegraHardForkAtEpoch": 0,
+    "TestMaryHardForkAtEpoch": 0,
+    "TestAlonzoHardForkAtEpoch": 0,
+    "TestBabbageHardForkAtEpoch": 0,
+    "TestConwayHardForkAtEpoch": 0,
+    "syncFromTip": false,
+    "syncFromGenesis": true,
+    "genesisBlockHash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "syncFromPoint": false,
+    "syncFromPointSlot": "0",
+    "syncFromPointBlockHash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "logLevel": "info",
+    "dbPath": "./.live/test.db",
+    "port": 3036,
+    "unixSocket": false,
+    "n2c": {
+        "enabled": false,
+        "socketPath": "./ledger/node.socket"
+    },
+    "n2n": {
+        "enabled": false,
+        "host": "0.0.0.0",
+        "port": 3001,
+        "maxConnections": 64,
+        "maxRangeBlocks": 256,
+        "handshakeTimeoutMs": 10000,
+        "idleTimeoutMs": 120000
+    },
+    "blockFetchBatch": {
+        "pipelineDepth": 32,
+        "maxBlocks": 32,
+        "flushMs": 25,
+        "rangeTimeoutMs": 55000,
+        "parallelRanges": 6
+    },
+    "logs": {
+        "logToFile": false,
+        "logToConsole": true,
+        "logDirectory": "./logs"
+    },
+    "snapshot": {
+        "enable": false,
+        "source": "blockfrost"
+    },
+    "tuiEnabled": false,
+    "peerGovernor": {
+        "enabled": true,
+        "targetHot": 6,
+        "targetWarm": 10,
+        "targetCold": 64,
+        "maxHot": 8,
+        "maxWarm": 24,
+        "maxCold": 256,
+        "tickMs": 15000,
+        "shareBatch": 10,
+        "shareEveryTicks": 2
+    },
+    "validation": {
+        "workers": "auto"
+    },
+    "sync": {
+        "quorum": 2,
+        "maliciousHoldMs": 3600000
+    }
+}

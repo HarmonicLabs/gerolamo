@@ -52,7 +52,9 @@ export async function bfEpoch(epoch: number, net: EpochNetwork): Promise<Record<
             lastHash = r[0]?.[4] ? hex(r[0]![4] as Uint8Array) : null;
         }
     } catch { /* projection missing: light/tiny profiles */ }
-    if (blockCount < 0) {
+    // A projection that exists but has not covered this epoch yet (light/tiny profiles, a fresh
+    // store) must not report an empty epoch: when it counted nothing, fall back to the blocks table.
+    if (blockCount <= 0) {
         blockCount = await countBlocksInSlotRange(from, to);
         if (blockCount > 0) {
             const f = (await listBlocksInSlotRange(from, to, 1))[0] ?? null;

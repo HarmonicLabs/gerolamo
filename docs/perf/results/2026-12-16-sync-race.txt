@@ -1,0 +1,13 @@
+[0s] gerolamo: h=14335047 s=205832165
+[5s] gerolamo: h=14335047 s=205832165
+[10s] gerolamo: h=14335047 s=205832165
+[15s] gerolamo: h=14335047 s=205832165
+
+Seconds from start to each block height:
+height	gerolamo
+205832157	—
+205832200	—
+205832300	—
+
+Average blocks/s over the run:
+gerolamo	0.0	(14335047 → 14335047, 0 failed samples)

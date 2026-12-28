@@ -233,7 +233,7 @@ function govActionOf(c: Cbor): GovActionModel {
     }
 }
 
-/** True when the body map (CBOR bytes) may carry something the governance checks read (keys 4, 5, 19, 20, 21). */
+/** True when the body map (CBOR bytes) may carry something the governance checks read (keys 4, 5, 19, 20, 21, or key-23 sub-transactions). */
 export function bodyHasGovernance(body: Uint8Array): boolean {
     try {
         const h = readHead(body, 0);
@@ -244,11 +244,37 @@ export function bodyHasGovernance(body: Uint8Array): boolean {
             if (h.info === 31 && body[q] === 0xff) break;
             const k = decodeCbor(body, q);
             const key = k.v.t === "u" ? Number(k.v.v) : -1;
-            if (key === 4 || key === 5 || key === 19 || key === 20 || key === 21) return true;
+            if (key === 4 || key === 5 || key === 19 || key === 20 || key === 21 || key === 23) return true;
             q = skip(body, k.end);
         }
     } catch { return true; } // let the full decoder report it
     return false;
+}
+
+/** The body bytes of the key-23 sub-transactions of a Dijkstra body, in encoded order. */
+export function dijkstraSubTxBodies(body: Uint8Array): Uint8Array[] {
+    try {
+        const h = readHead(body, 0);
+        if (h.major !== 5) return [];
+        let q = h.next;
+        const n = h.info === 31 ? Infinity : Number(h.value);
+        for (let i = 0; i < n; i++) {
+            if (h.info === 31 && body[q] === 0xff) break;
+            const k = decodeCbor(body, q);
+            const key = k.v.t === "u" ? Number(k.v.v) : -1;
+            const vend = skip(body, k.end);
+            if (key === 23) {
+                return arrayItemOffsets(body, k.end).map((p) => {
+                    const sh = readHead(body, p);
+                    if (sh.major !== 4) return new Uint8Array(0); // [body, witness_set, auxiliary_data]
+                    const start = sh.next;
+                    return body.subarray(start, skip(body, start));
+                }).filter((b) => b.length > 0);
+            }
+            q = vend;
+        }
+    } catch { /* malformed: the full decoder reports it */ }
+    return [];
 }
 
 /** End offset of the CBOR item at `p` without building it. */

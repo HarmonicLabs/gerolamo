@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { computeEpochRewards, leaderShare, memberShare, type RewardsInput } from "./rewards";
+import { computeEpochRewards, leaderShare, memberShare, type RewardParams, type RewardsInput } from "./rewards";
 
 const params = { rhoNum: 3n, rhoDen: 1000n, tauNum: 1n, tauDen: 5n, a0Num: 3n, a0Den: 10n, nOpt: 150n, dNum: 0n, dDen: 1n, protocolMajor: 7 };
 
@@ -51,6 +51,31 @@ describe("computeEpochRewards", () => {
         const out = computeEpochRewards(ok);
         expect(out.paid.has("m")).toBe(false);
         expect(out.unclaimed > 0n).toBe(true);
+    });
+});
+
+describe("Dijkstra CIP-23/CIP-50 rewards", () => {
+    const dijkstra: RewardParams = { ...params, protocolMajor: 12, dNum: 1n, dDen: 1n };
+    const pool = (stake: bigint, pledge: bigint, marginNum = 0n, marginDen = 1n) => ({
+        poolId: "p", stake, ownerStake: pledge, pledge, cost: 340n, marginNum, marginDen, rewardAccount: "op", owners: ["op"], blocks: 1n,
+        members: [{ credential: "op", stake: pledge }, { credential: "m", stake: stake - pledge }],
+    });
+    const base = (p: typeof dijkstra, poolInput: ReturnType<typeof pool>) => computeEpochRewards({
+        reserves: 10_000_000_000n, fees: 0n, totalStake: 200_000_000n, activeStake: 200_000_000n, totalBlocks: 1n, expectedBlocks: 1n,
+        params: p, pools: [poolInput], registered: new Set(["op", "m"]),
+    });
+
+    test("CIP-50: reward-eligible stake is capped at maxPledgeLeverage × pledge", () => {
+        const capped = base({ ...dijkstra, maxPledgeLeverageNum: 10n, maxPledgeLeverageDen: 1n }, pool(5_000_000n, 100_000n));
+        const uncapped = base(dijkstra, pool(5_000_000n, 100_000n));
+        const ref = base(dijkstra, pool(1_000_000n, 100_000n)); // σ = L·pledge = 1M
+        expect(capped.pools[0]!.maxPool).toBe(ref.pools[0]!.maxPool);
+        expect(capped.pools[0]!.maxPool).toBeLessThan(uncapped.pools[0]!.maxPool);
+    });
+    test("CIP-23: effective reward margin is max(declared, minPoolMargin)", () => {
+        const clamped = base({ ...dijkstra, minPoolMarginNum: 1n, minPoolMarginDen: 10n }, pool(100_000_000n, 100_000_000n, 0n, 1n));
+        const declared = base(dijkstra, pool(100_000_000n, 100_000_000n, 1n, 10n));
+        expect([...clamped.paid.values()]).toEqual([...declared.paid.values()]);
     });
 });
 

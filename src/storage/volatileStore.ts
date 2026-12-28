@@ -10,11 +10,12 @@
  * started on the directory picks these blocks up like its own.
  */
 import { settings } from "../config/settings";
-import { blake2b_256 } from "@harmoniclabs/crypto";
+import { headerHashForEra } from "../consensus/blockHeaderParser";
 import { existsSync } from "node:fs";
 import { mkdir, open as openFile, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { cborItemLength, locateHeader } from "./chunkFormat";
+import { acquireWriterLock } from "./dirLock";
 
 export interface VolatileBlock {
     hash: Uint8Array;
@@ -54,6 +55,7 @@ export interface VolatileStoreOptions {
 const FILE_RE = /^blocks-(\d+)\.dat$/;
 
 export class VolatileStore {
+    private lockRelease: (() => Promise<void>) | null = null;
     readonly dir: string;
     readonly blocksPerFile: number;
     readonly readOnly: boolean;
@@ -76,8 +78,14 @@ export class VolatileStore {
         if (!opts.readOnly) await mkdir(dir, { recursive: true });
         else if (!existsSync(dir)) return new VolatileStore(dir, opts);
         const store = new VolatileStore(dir, opts);
+        if (!opts.readOnly) store.lockRelease = await acquireWriterLock(dir);
         await store.replay();
         return store;
+    }
+
+    /** Release the writer lock (the process exit also removes it). */
+    async close(): Promise<void> {
+        if (this.lockRelease) { await this.lockRelease(); this.lockRelease = null; }
     }
 
     get size(): number {
@@ -88,17 +96,10 @@ export class VolatileStore {
         return Buffer.from(hash).toString("hex");
     }
 
-    /** Header hash of a disk-encoded block. Byron hashes the `[kind, header]` wrapper (kind 0 EBB, 1 regular). */
+    /** Header hash of a disk-encoded block (era-aware: Byron wrapper, Dijkstra body+sig). */
     static hashOf(bytes: Uint8Array, h = locateHeader(bytes)): Uint8Array {
         const header = bytes.subarray(h.headerOffset, h.headerOffset + h.headerSize);
-        if (h.eraTag <= 1) {
-            const wrapped = new Uint8Array(2 + header.length);
-            wrapped[0] = 0x82;
-            wrapped[1] = h.eraTag;
-            wrapped.set(header, 2);
-            return new Uint8Array(blake2b_256(wrapped));
-        }
-        return new Uint8Array(blake2b_256(header));
+        return new Uint8Array(headerHashForEra(h.eraTag, header));
     }
 
     private async replay(): Promise<void> {
@@ -188,7 +189,12 @@ export class VolatileStore {
         const path = join(this.dir, `blocks-${this.currentFile}.dat`);
         const fh = await openFile(path, "a");
         try {
-            await fh.write(bytes);
+            let off = 0;
+            while (off < bytes.length) {
+                const n = (await fh.write(bytes, off, bytes.length - off)).bytesWritten;
+                if (!(n > 0)) throw new Error(`volatile put: short write (${off}/${bytes.length} bytes)`);
+                off += n;
+            }
             if (this.syncPolicy === "block") await fh.sync();
         } finally {
             await fh.close();

@@ -11,10 +11,10 @@
  * `[id, chunk_id, slot, block_hash, prev_hash, header_data, block_data, rollforward_header_cbor, is_valid, inserted_at, block_no]`
  * with `block_hash` / `prev_hash` as lowercase hex text (the `blocks.hash` column's form).
  */
-import { renameSync, writeFileSync } from "node:fs";
 import type { BlockRecord, BlockStore } from "./blockStore";
 import { locateHeader } from "./chunkFormat";
 import { blockNoOf, prevHashOf } from "./volatileStore";
+import { writeFileAtomicSync } from "./durableFs";
 
 let selectedTipHash: Uint8Array | null = null;
 let persistPath: string | null = null;
@@ -36,11 +36,19 @@ export function setSelectedTipHash(hash: Uint8Array | null): void {
             persistTimer = null;
             const cur = selectedTipHash;
             if (!cur || persistPath !== p) return;
-            // Temp file + rename: an in-place rewrite cut short by a crash leaves an empty file, which silently
-            // drops the "persisted tip" startup candidate (bug 245: the producer restarted at the SQLite journal's tip).
-            try { writeFileSync(p + ".tmp", hex(cur)); renameSync(p + ".tmp", p); } catch { /* best effort: the ledger journal / volatile chain top are the fallbacks */ }
+            // Temp file + fsync + rename + dir fsync: an in-place rewrite cut short by a crash leaves an
+            // empty file, which silently drops the "persisted tip" startup candidate (bug 245: the producer
+            // restarted at the SQLite journal's tip).
+            try { writeFileAtomicSync(p, hex(cur)); } catch { /* best effort: the ledger journal / volatile chain top are the fallbacks */ }
         }, 200);
     }
+}
+
+/** Write the selected tip immediately and durably (fsync file + directory), cancelling the throttle. */
+export function flushSelectedTip(): void {
+    if (!persistPath || !selectedTipHash) return;
+    if (persistTimer) { clearTimeout(persistTimer); persistTimer = null; }
+    writeFileAtomicSync(persistPath, hex(selectedTipHash));
 }
 
 export function getSelectedTipHash(): Uint8Array | null {
@@ -124,6 +132,35 @@ export async function* selectedChain(store: BlockStore, fromSlot: number, toSlot
         if (v.slot < fromSlot) continue;
         if (v.slot > toSlot) return;
         yield { slot: v.slot, hash: v.hash, bytes: v.bytes, headerOffset: v.headerOffset, headerSize: v.headerSize, immutable: false };
+    }
+}
+
+/**
+ * The selected chain walked down from its tip by prevHash: every volatile block first, then the
+ * chunk store by hash. Unlike `selectedChain`'s chunk iteration this cannot pick up a duplicate or
+ * orphan entry from a damaged chunk tail. Mainnet epoch 673, 2026-12-11: the torn tail at slots
+ * 204837714..204837792 (one zero-length entry, one duplicate, one orphan) was folded into the epoch
+ * nonce replay, the evolving nonce at the 672 boundary came out as 890060b7 instead of f54dc199 and
+ * every epoch-673 header failed its VRF check.
+ */
+export async function* selectedChainFromTip(store: BlockStore, minSlot: number): AsyncGenerator<BlockRecord> {
+    const tip = await selectedTip(store);
+    if (!tip) return;
+    let prev: Uint8Array | null = null;
+    for (const v of store.volatileChain(tip.hash)) {
+        if (v.slot < minSlot) return;
+        prev = v.prevHash;
+        yield { slot: v.slot, hash: v.hash, bytes: v.bytes, headerOffset: v.headerOffset, headerSize: v.headerSize, immutable: false };
+    }
+    const seen = new Set<string>();
+    while (prev) {
+        const key = hex(prev);
+        if (seen.has(key)) return;
+        seen.add(key);
+        const b = await store.byHash(prev);
+        if (!b || b.slot < minSlot) return;
+        yield b;
+        prev = prevHashOf(b.bytes);
     }
 }
 

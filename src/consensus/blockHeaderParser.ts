@@ -28,7 +28,7 @@ import {
 } from "@harmoniclabs/cardano-ledger-ts";
 import { ChainSyncRollForward } from "@harmoniclabs/ouroboros-miniprotocols-ts";
 import { logger } from "../utils/logger";
-import { experimentalHardForksEnabled } from "./hfc/experimental";
+import { isDijkstraEnabled } from "./hfc/experimental";
 import {
     calculateCardanoEpoch,
     calculatePreProdCardanoEpoch,
@@ -83,9 +83,28 @@ export function headerHashForEra(
     era: number,
     rawHeaderBytes: Uint8Array,
 ): Uint8Array {
-    return isByronEra(era)
-        ? byronHeaderHash(era, rawHeaderBytes)
-        : blake2b_256(rawHeaderBytes);
+    if (isByronEra(era)) return byronHeaderHash(era, rawHeaderBytes);
+    // Dijkstra / Leios (protocol 12+): hash the signed header body and the raw KES signature,
+    // not the enclosing CBOR array (cardano-ledger #6287 / ouroboros-consensus #2530).
+    // Pure era-table hash-rule lookup: stays ungated so a stored Dijkstra header keeps its hash.
+    if (era >= 8) return dijkstraHeaderHash(rawHeaderBytes);
+    return blake2b_256(rawHeaderBytes);
+}
+
+function dijkstraHeaderHash(rawHeaderBytes: Uint8Array): Uint8Array {
+    const lazy = Cbor.parseLazy(rawHeaderBytes);
+    if (!(lazy instanceof LazyCborArray) || lazy.array.length < 2) {
+        throw new Error("Dijkstra header must be a [header_body, signature] CBOR array");
+    }
+    const bodyBytes = lazy.array[0]!;
+    const sig = Cbor.parse(lazy.array[1]!);
+    if (!(sig instanceof CborBytes)) {
+        throw new Error("Dijkstra header signature is not a CBOR byte string");
+    }
+    const out = new Uint8Array(bodyBytes.length + sig.bytes.length);
+    out.set(bodyBytes, 0);
+    out.set(sig.bytes, bodyBytes.length);
+    return new Uint8Array(blake2b_256(out));
 }
 
 export interface BlockFetchHeaderIdentity {
@@ -115,6 +134,7 @@ export function blockFetchHeaderIdentity(
         throw new Error("blockFetchHeaderIdentity: era is not a CBOR uint");
     }
     const era = Number(eraObj.num);
+    if (era >= 8 && !isDijkstraEnabled()) throw new Error("Dijkstra block received with ExperimentalHardForksEnabled off");
     const inner = Cbor.parseLazy(outer.array[1]!);
     if (!(inner instanceof LazyCborArray) || inner.array.length < 1) {
         throw new Error("blockFetchHeaderIdentity: block body is not an array");
@@ -369,7 +389,7 @@ export async function headerParser(
             break;
         case 8:
             // Dijkstra (HFC index 7): only with ExperimentalHardForksEnabled, like cardano-node (bug 421).
-            if (!experimentalHardForksEnabled()) return null;
+            if (!isDijkstraEnabled()) return null;
             parsedHeader = DijkstraHeader.fromCbor(rawHeaderBytes);
             break;
         default:
@@ -384,7 +404,7 @@ export async function headerParser(
     const slot = getHeaderSlot(multiEraHeader.header);
     const headerEpoch = calculatePreProdCardanoEpoch(Number(slot));
 
-    const blockHeaderHash = blake2b_256(rawHeaderBytes);
+    const blockHeaderHash = headerHashForEra(blockHeaderBodyEra, rawHeaderBytes);
 
 
     return ({
@@ -413,6 +433,7 @@ export async function blockParser(
     // Structure is checked by MultiEraBlock.fromCbor itself; the range was already
     // identity- and body-hash-verified from these same bytes (no extra lazy parse).
     const newMultiEraBlock = MultiEraBlock.fromCbor(newBlock.blockData);
+    if (Number(newMultiEraBlock.era) >= 8 && !isDijkstraEnabled()) throw new Error("Dijkstra block received with ExperimentalHardForksEnabled off");
 
 
     return newMultiEraBlock;

@@ -12,7 +12,7 @@ type Props = {
 /** First launch only: pick a network, press Start. Everything else is editable later. */
 export const FirstRunWizard: Component<Props> = (props) => (
   <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-6">
-    <div class="w-full max-w-2xl rounded-2xl border border-border bg-bg-card shadow-2xl p-8">
+    <div class="w-full max-w-2xl rounded-2xl border border-border bg-bg-card shadow-2xl p-8 first-run-card">
       <p class="font-mono text-[11px] tracking-[0.2em] text-accent">GEROLAMO</p>
       <h1 class="mt-2 text-2xl font-semibold text-text">Run your first node</h1>
       <p class="mt-2 text-[13px] text-text-secondary leading-relaxed">

@@ -38,7 +38,7 @@ import { parseStoredAddress, requiredWitnesses } from "../consensus/rules/requir
 import type { ResolvedUtxo } from "../consensus/rules/resolvedUtxo";
 import { utxoRefOf } from "../consensus/rules/resolvedUtxo";
 import { costModelArrays, languageViews, scriptLanguageOfCbor, witnessDatumBytes, witnessScriptHashes, witnessSlices, type PlutusLanguage } from "../consensus/rules/scriptDataHash";
-import { evaluateTxRules, tierRefScriptFee, type TxRuleParams } from "../consensus/rules/txRules";
+import { evaluateTxRules, tierRefScriptFee, txEraOrderError, type TxRuleParams } from "../consensus/rules/txRules";
 import { addAll, addUnit, unitsEqual, unitsOf, type UnitMap } from "../consensus/rules/value";
 import { subBodiesOf, subTransactionsOf, rewardMapEntries, dijkstraRefScriptParams } from "../consensus/rules/dijkstraRules";
 import { toFraction } from "../network/n2c/pparamsCbor";
@@ -98,6 +98,8 @@ export interface MempoolLookups {
     rewardBalances?: Map<string, bigint>;
     /** Stake credentials registered / delegated (keys: `credKey`), for the certificate sequence; null skips it. */
     stake?: { registered: Set<string>; delegated: Map<string, string> } | null;
+    /** Conway: key-hash withdrawal accounts delegated to a DRep (typed hex → bool); absent = unknown. */
+    drepDelegated?: Map<string, boolean>;
     /** Are `rewardBalances` exact? The block rules' withdrawal-amount check is strict only then (bug 404). */
     exactness?: { exact: boolean; why: string };
 }
@@ -232,7 +234,9 @@ export function txRefScriptBytes(tx: MempoolTx, resolved: Map<string, ResolvedUt
 
 export function totalExUnits(tx: MempoolTx): { mem: bigint; steps: bigint } {
     let mem = 0n, steps = 0n;
-    for (const r of effectiveRedeemers((tx.witnessSet?.redeemers ?? []) as any[], 7)) {
+    const era = tx.era ?? 7;
+    const sets = [(tx.witnessSet?.redeemers ?? []) as any[], ...(tx.subTransactions ?? []).map((st: any) => (st?.witnessSet?.redeemers ?? st?.witnesses?.redeemers ?? []) as any[])];
+    for (const set of sets) for (const r of effectiveRedeemers(set, era)) {
         mem += BigInt(r.execUnits?.mem ?? r.exUnits?.mem ?? 0);
         steps += BigInt(r.execUnits?.steps ?? r.exUnits?.steps ?? r.execUnits?.cpu ?? 0);
     }
@@ -392,7 +396,11 @@ function metadataValid(aux: Uint8Array): boolean {
 export function evaluateMempoolPhase1(tx: MempoolTx, state: MempoolLedgerState, look: MempoolLookups, wits: WitnessVerdict): MempoolRuleOutcome {
     const reasons: string[] = [];
     const out: MempoolRuleOutcome = { failures: [], reasons, reports: [], runsPlutus: false, unmodelled: [], structuredOnly: 0 };
-    if ((state.era ?? 7) >= 8) return evaluateDijkstraMempoolPhase1(tx, state, look, wits);
+    const ledgerEra = state.era ?? 7;
+    const txEra = tx.era ?? ledgerEra;
+    const eraErr = txEraOrderError(txEra, ledgerEra);
+    if (eraErr) { out.failures = [LedgerF.mempoolFailure(eraErr)]; reasons.push(eraErr); return out; }
+    if (txEra >= 8) return evaluateDijkstraMempoolPhase1(tx, state, look, wits);
     const { resolved } = look;
     const raw = state.params.raw ?? {};
     const p = ruleParams(state.params, state.genesis, 7, state.network);
@@ -418,13 +426,15 @@ export function evaluateMempoolPhase1(tx: MempoolTx, state: MempoolLedgerState, 
     if (refBytes > maxRef) { ledger.fail(LedgerF.txRefScriptsSizeTooBig(refBytes, maxRef)); reasons.push(`reference scripts ${refBytes} B > max`); }
 
     // Withdrawals (Conway LEDGER, protocol 10+): a key-hash reward account must be delegated to a
-    // DRep, and (11+) must exist. Only unregistered accounts are judged here — an unregistered
-    // account is certainly neither; DRep delegation and exact balances of registered accounts are
-    // left to the block rules.
+    // DRep, and (11+) must exist. An unregistered account is certainly neither; registered ones
+    // read their DRep delegation from the view (audit slice 5).
     // Only a phase-2-valid transaction runs these and CERTS (Conway LEDGER `isValid == IsValid True`, bug 531).
     const missingAccounts = look.stake && tx.isValid ? tx.withdrawals.filter((w) => !look.stake!.registered.has(credKey(w.credType, w.credHex))) : [];
-    if (pv >= 10 && missingAccounts.some((w) => w.credType === 0)) {
-        ledger.fail(LedgerF.wdrlNotDelegatedToDRep(missingAccounts.filter((w) => w.credType === 0).map((w) => w.credHex)));
+    const notDelegated = pv >= 10 && look.stake && tx.isValid
+        ? tx.withdrawals.filter((w) => w.credType === 0 && (!look.stake!.registered.has(credKey(w.credType, w.credHex)) || look.drepDelegated?.get(credKey(0, w.credHex)) === false)).map((w) => w.credHex)
+        : [];
+    if (notDelegated.length) {
+        ledger.fail(LedgerF.wdrlNotDelegatedToDRep(notDelegated));
         reasons.push("withdrawal from a key account not delegated to a DRep");
     }
     if (pv >= 11 && missingAccounts.length) {
@@ -657,6 +667,7 @@ export function evaluateMempoolPhase1(tx: MempoolTx, state: MempoolLedgerState, 
         provenKeys: wits.provenKeys, provenRoots: wits.provenRoots,
         isPoolRegistered: (h) => look.pools.has(h.toLowerCase()), params: p, txSizeBytes: tx.size, rewardBalances: look.rewardBalances,
         exactness: look.exactness,
+        drepDelegated: look.drepDelegated ? (k) => look.drepDelegated!.get(k) ?? null : undefined,
     });
     out.reports.push(...rules.reports);
     if (rules.failures.length && !mempool.failing) {

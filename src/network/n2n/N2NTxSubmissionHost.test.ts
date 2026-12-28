@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { toHex } from "@harmoniclabs/uint8array-utils";
-import { TxSubmissionResponder } from "./N2NTxSubmissionHost";
+import { EventEmitter } from "node:events";
+import { MiniProtocol, type Multiplexer } from "@harmoniclabs/ouroboros-miniprotocols-ts";
+import { N2NTxSubmissionHost, TxSubmissionResponder, defaultValidate } from "./N2NTxSubmissionHost";
 import { encodeInit, encodeReplyTxIds, encodeReplyTxs, parseTxSubmissionMessages } from "../txSubmissionCodec";
 import { buildWithMinFee, generateKeyPair, txId } from "../../pool/operator";
 
@@ -20,9 +22,19 @@ class FakeMempool {
 }
 
 describe("inbound tx-submission responder", () => {
+
+// The responder's default admission is fail-closed (no validating mempool -> refuse). These two
+// tests exercise the fetch/validate/append path, so they pass an admit backed by the fake pool.
+const admitTo = (mp: FakeMempool) => async (bytes: Uint8Array) => {
+    const v = await defaultValidate(bytes);
+    if (!v.ok) return { ok: false, reason: v.reason };
+    await mp.append(v.hash, bytes);
+    return { ok: true };
+};
+
     test("init → blocking id request; announced ids we lack are fetched, validated and appended; acknowledged next round", async () => {
         const mempool = new FakeMempool();
-        const r = new TxSubmissionResponder({ mempool, era: () => 6, window: 5 });
+        const r = new TxSubmissionResponder({ mempool, era: () => 6, window: 5, admit: admitTo(mempool) });
         const a = sampleTx(1), b = sampleTx(2);
         mempool.txs.set(toHex(b.hash), b.bytes); // already held: must not be requested
 
@@ -45,7 +57,7 @@ describe("inbound tx-submission responder", () => {
 
     test("a body that does not hash to a requested id, a malformed body and an oversized announcement are rejected", async () => {
         const mempool = new FakeMempool();
-        const r = new TxSubmissionResponder({ mempool, era: () => 6, window: 3, maxTxBytes: 16_384 });
+        const r = new TxSubmissionResponder({ mempool, era: () => 6, window: 3, maxTxBytes: 16_384, admit: admitTo(mempool) });
         await r.receive(encodeInit());
         const a = sampleTx(3), c = sampleTx(4);
         const out = await r.receive(encodeReplyTxIds(6, [{ hash: a.hash, size: a.bytes.length }, { hash: c.hash, size: 20_000 }]));
@@ -64,6 +76,72 @@ describe("inbound tx-submission responder", () => {
         expect(parseTxSubmissionMessages(out[0]!)[0]).toEqual({ kind: "requestTxIds", blocking: true, ack: 0, req: 10 });
         expect(await r.receive(Buffer.from("8104", "hex"))).toHaveLength(0);
         expect(await r.receive(encodeReplyTxIds(6, []))).toHaveLength(0);
+    });
+
+    test("the wire era of each announced id is echoed in MsgRequestTxs", async () => {
+        const mempool = new FakeMempool();
+        const a = sampleTx(8);
+        const r = new TxSubmissionResponder({ mempool, era: () => 6, window: 3, admit: admitTo(mempool) });
+        await r.receive(encodeInit());
+        const out = await r.receive(encodeReplyTxIds(5, [{ hash: a.hash, size: a.bytes.length }]));
+        expect(toHex(out[0]!).startsWith("82029f8205")).toBe(true); // [2, 9f [5, hash] … ff]
+    });
+
+    test("more than 10 unacknowledged ids is a protocol error; the window is capped at 10", async () => {
+        const r = new TxSubmissionResponder({ mempool: new FakeMempool(), era: () => 6, window: 20 });
+        const first = await r.receive(encodeInit());
+        expect((parseTxSubmissionMessages(first[0]!)[0] as any).req).toBe(10);
+        const ids = Array.from({ length: 11 }, (_, i) => ({ hash: new Uint8Array(32).fill(i + 1), size: 100 }));
+        await expect(r.receive(encodeReplyTxIds(6, ids))).rejects.toThrow(/max 10/);
+    });
+
+    test("N2NTxSubmissionHost enforces StTxs timeout and oversized control messages", async () => {
+        class FakeMux extends EventEmitter {
+            sent: Uint8Array[] = [];
+            closed = false;
+            send(payload: Uint8Array): void { this.sent.push(payload); }
+            close(): void { this.closed = true; }
+        }
+        const mux = new FakeMux();
+        new N2NTxSubmissionHost(mux as unknown as Multiplexer, {
+            mempool: new FakeMempool(), peer: "test", timeouts: { txsMs: 20 },
+            validate: defaultValidate, admit: async () => ({ ok: true }),
+        });
+        mux.emit(MiniProtocol.TxSubmission as any, encodeInit());
+        await Bun.sleep(0);
+        mux.emit(MiniProtocol.TxSubmission as any, encodeReplyTxIds(6, [{ hash: new Uint8Array(32).fill(9), size: 100 }]));
+        await Bun.sleep(0);
+        expect(mux.sent).toHaveLength(2);
+        expect(mux.closed).toBe(false);
+        await Bun.sleep(40);
+        expect(mux.closed).toBe(true);
+
+        const mux2 = new FakeMux();
+        new N2NTxSubmissionHost(mux2 as unknown as Multiplexer, { mempool: new FakeMempool(), maxControlBytes: 1 });
+        mux2.emit(MiniProtocol.TxSubmission as any, encodeInit());
+        await Bun.sleep(0);
+        expect(mux2.closed).toBe(true);
+    });
+
+    test("the reply's wire era index is handed to ledger admission", async () => {
+        const mempool = new FakeMempool();
+        const eras: Array<number | null | undefined> = [];
+        const a = sampleTx(7);
+        const r = new TxSubmissionResponder({
+            mempool, era: () => 7, window: 3,
+            admit: async (bytes, _source, era) => {
+                eras.push(era);
+                const v = await defaultValidate(bytes);
+                if (!v.ok) return { ok: false, reason: v.reason };
+                await mempool.append(v.hash, bytes);
+                return { ok: true };
+            },
+        });
+        await r.receive(encodeInit());
+        await r.receive(encodeReplyTxIds(7, [{ hash: a.hash, size: a.bytes.length }]));
+        await r.receive(encodeReplyTxs(7, [a.bytes]));
+        expect(eras).toEqual([7]);
+        expect(r.stats.accepted).toBe(1);
     });
 
     test("with ledger admission the validating mempool decides; a ledger rejection is dropped without a reply", async () => {

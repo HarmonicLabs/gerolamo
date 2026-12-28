@@ -112,8 +112,14 @@ while [ "$stopping" = 0 ]; do
   # Start bun itself in the background (not `cd && bun` — that backgrounds a subshell, $! would be the subshell,
   # and every restart signal would orphan the running node: several nodes on one store).
   cd /app
-  bun $flags src/index.ts start-gerolamo --network "$NET" --port "$PORT" --db-path "$D/$NET.db" --config "$D/config.json" \
-      --failed-block-dir "$D/logs" --heap-dir "$D/logs" "${NODE_FLAGS[@]}" &
+  if [ -n "${GEROLAMO_BIN:-}" ]; then
+    # AOT image: the compiled binary replaces `bun src/index.ts`; the cpu-prof/heap hooks need the JIT image.
+    "$GEROLAMO_BIN" start-gerolamo --network "$NET" --port "$PORT" --db-path "$D/$NET.db" --config "$D/config.json" \
+        --failed-block-dir "$D/logs" --heap-dir "$D/logs" "${NODE_FLAGS[@]}" &
+  else
+    bun $flags src/index.ts start-gerolamo --network "$NET" --port "$PORT" --db-path "$D/$NET.db" --config "$D/config.json" \
+        --failed-block-dir "$D/logs" --heap-dir "$D/logs" "${NODE_FLAGS[@]}" &
+  fi
   child=$!; started=$(date +%s)
   while kill -0 "$child" 2>/dev/null; do
     # SIGUSR2 before the node installs its handler kills it (Bun's default action): hold the request for a minute.

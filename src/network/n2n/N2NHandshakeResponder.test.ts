@@ -9,6 +9,7 @@ import {
     type Multiplexer,
 } from "@harmoniclabs/ouroboros-miniprotocols-ts";
 import { N2NHandshakeResponder } from "./N2NHandshakeResponder";
+import { initiatorOnly, peerSharingAdvertised } from "../nodeRole";
 
 class FakeMux extends EventEmitter {
     sent: Array<{ payload: Uint8Array; header: any }> = [];
@@ -54,8 +55,29 @@ describe("N2NHandshakeResponder", () => {
         expect(reply.versionNumber).toBe(15);
         expect(reply.versionData.networkMagic).toBe(1);
         expect(reply.versionData.initiatorOnlyDiffusionMode).toBe(true);
+        expect(reply.versionData.peerSharing).toBe(true);
         expect(mux.sent[0]!.header.hasAgency).toBe(false);
         expect(accepted).toBe(15);
+    });
+
+    test("advertises the configured role flags: a producer is responder diffusion, peer-sharing off", () => {
+        const mux = new FakeMux();
+        const config = { role: "producer" as const };
+        new N2NHandshakeResponder(mux as unknown as Multiplexer, {
+            networkMagic: 1,
+            initiatorOnlyDiffusionMode: initiatorOnly(config),
+            peerSharing: peerSharingAdvertised(config),
+        });
+
+        mux.emit(
+            MiniProtocol.Handshake as any,
+            proposal(1),
+            { hasAgency: false },
+        );
+
+        const reply = HandshakeAcceptVersion.fromCbor(mux.sent[0]!.payload);
+        expect(reply.versionData.initiatorOnlyDiffusionMode).toBe(false);
+        expect(reply.versionData.peerSharing).toBe(false);
     });
 
     test("refuses a mismatched network magic", () => {

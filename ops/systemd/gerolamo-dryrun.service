@@ -1,0 +1,19 @@
+[Unit]
+Description=Gerolamo mainnet producer — dry run (BKN pool)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=debian
+WorkingDirectory=/home/debian/gerolamo
+# The dry-run producer and the real one (and the Haskell node) must never overlap.
+ExecStartPre=/bin/sh -c '! pgrep -x cardano-node && ! pgrep -x gerolamo-aot'
+ExecStart=/home/debian/gerolamo/gerolamo-aot start-gerolamo --network mainnet --config /home/debian/gerolamo/config-producer-dryrun.json
+Restart=always
+RestartSec=5
+LimitNOFILE=65536
+KillSignal=SIGINT
+TimeoutStopSec=90
+
+[Install]
+WantedBy=multi-user.target

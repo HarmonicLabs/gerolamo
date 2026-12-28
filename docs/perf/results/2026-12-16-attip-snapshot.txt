@@ -1,0 +1,13 @@
+UTC      tipSlot     cpu%  rss_gb heap_gb ext_gb uptime_s applied mode bps epoch utxo peers workers workerHeaps_mb
+05:16:23  205831833   0.6   4.63   2.09  0.95     3617     192 tip 0 674 10746537 3 8   39.7
+05:16:28  205831833   0.7   4.63   2.09  0.95     3622     192 tip 0 674 10746537 3 8   39.7
+05:16:33  205831901  53.9   4.97   2.09  0.95     3630     193 tip 0.1 674 10746537 3 8   39.7
+05:16:41  205831901   1.7   4.97   2.11  0.95     3635     193 tip 0.1 674 10746520 3 8   39.7
+05:16:46  205831901   0.4   4.97   2.11  0.95     3640     193 tip 0 674 10746520 3 8   39.7
+05:16:51  205831901   8.8   4.98   2.44  0.95     3645     193 tip 0 674 10746520 3 8   39.7
+05:16:56  205831921  51.7   5.32   2.78  0.95     3650     194 tip 0.1 674 10746520 3 8   39.7
+
+summary: samples=7 cpu_mean=16.8% cpu_min=0.4% cpu_max=53.9% rss_mean=4.92 GB rss_min=4.63 GB rss_max=5.32 GB heap_mean=2.24 GB
+host: {'cpus': 8, 'cpuModel': 'Intel(R) Xeon(R) CPU E5-2670 v3 @ 2.30GHz', 'cpuPercent': 5.8, 'loadAvg': [0.3, 0.4, 0.5], 'totalMemBytes': 16775966720, 'freeMemBytes': 12661370880, 'usedMemBytes': 4114595840, 'platform': 'linux', 'arch': 'x64', 'runtime': 'bun 1.5.0'}
+process: 
+node uptimeSec: 3650 pid: 238102

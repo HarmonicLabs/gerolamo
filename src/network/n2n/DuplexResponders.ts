@@ -24,6 +24,8 @@ export interface DuplexResponderDeps {
     sharePeers?: SharePeersProvider;
     mempool?: TxSubmissionMempool;
     maxRangeBlocks?: number;
+    /** Handshake PeerSharing flag; false disables the PeerSharing responder host too. */
+    peerSharing?: boolean;
 }
 
 let deps: DuplexResponderDeps | null = null;
@@ -76,7 +78,7 @@ export function startDuplexResponders(mplexer: Multiplexer, peer: string): Duple
     const chainSync = new N2NChainSyncHost(mplexer, sharedStore, { peer: `${peer} (duplex)` });
     const blockFetch = new N2NBlockFetchHost(mplexer, sharedStore, { maxRangeBlocks: deps.maxRangeBlocks ?? 256, peer: `${peer} (duplex)` });
     const keepAlive = new N2NKeepAliveHost(mplexer);
-    const peerSharing = new N2NPeerSharingHost(mplexer, deps.sharePeers ?? (() => []));
+    const peerSharing = deps.peerSharing !== false ? new N2NPeerSharingHost(mplexer, deps.sharePeers ?? (() => [])) : null;
     const txSubmission = deps.mempool ? new N2NTxSubmissionHost(mplexer, { mempool: deps.mempool, peer }) : null;
     // one line per protocol when the remote first speaks it, so the log shows the remote's
     // governor promoting us (keep-alive = warm, chain-sync / block-fetch = hot: it pulls our blocks)

@@ -585,8 +585,8 @@ const ControlCenter: Component = () => {
   const base = () => gerolamoHttpBase(port());
 
   return (
-    <div class="flex h-screen bg-mesh bg-grid-subtle text-text">
-      <aside class="flex flex-col h-screen border-r border-border bg-bg-raised/95 shrink-0 w-56 overflow-hidden">
+    <div class="app-shell flex h-screen bg-mesh bg-grid-subtle text-text">
+      <aside class="app-sidebar flex flex-col h-screen border-r border-border bg-bg-raised/95 shrink-0 w-56 overflow-hidden">
         <div class="flex items-center h-14 px-4 border-b border-border gap-2">
           <img src="./gerolamo-logo.svg" alt="" class="h-8 w-8 rounded-md bg-white object-contain p-0.5" />
           <span class="font-mono text-[16px] font-bold tracking-wider text-accent text-glow-strong select-none">
@@ -633,11 +633,11 @@ const ControlCenter: Component = () => {
       </aside>
 
       <div class="flex flex-1 flex-col min-w-0">
-        <header class="relative z-40 flex items-center h-12 shrink-0 border-b border-border bg-bg-card/90 px-5">
+        <header class="app-header relative z-40 flex items-center h-12 shrink-0 border-b border-border bg-bg-card/90 px-5">
           <div class="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-accent/20 to-transparent" />
           <h1 class="text-[15px] font-semibold text-text tracking-tight">{pageTitle()}</h1>
           <Show when={page() === "overview"}>
-            <div class="ml-4 flex items-center gap-2">
+            <div class="app-header-actions ml-4 flex items-center gap-2">
               <span data-tooltip={blockedBecause("startNode") ?? "Spawn the node for this instance."}>
                 <button onClick={() => void handleStart()} disabled={busy() || nodeRunning() || !!blockedBecause("startNode")} class={btnPrimary}>
                   {busy() && !nodeRunning() ? "Starting…" : "Start"}
@@ -650,7 +650,7 @@ const ControlCenter: Component = () => {
               </span>
             </div>
           </Show>
-          <div class="ml-auto flex items-center gap-4">
+          <div class="app-header-status ml-auto flex items-center gap-4">
             <div class="flex items-center gap-2">
               <div
                 class={cn(
@@ -677,7 +677,7 @@ const ControlCenter: Component = () => {
         </header>
 
         <main class="flex-1 min-h-0 overflow-y-auto">
-          <div class="mx-auto max-w-[1400px] px-6 py-6 space-y-6">
+          <div class="app-main-inner mx-auto max-w-[1400px] px-6 py-6 space-y-6">
             <Show when={errorMsg()}>
               <div class="glass-card-accent p-3 text-sm text-accent">{errorMsg()}</div>
             </Show>
@@ -701,8 +701,8 @@ const ControlCenter: Component = () => {
                   )}
                 </Show>
                 <div class="glass-card-accent p-6">
-                  <div class="flex items-center justify-between mb-6">
-                    <div class="flex items-center gap-3">
+                  <div class="ov-head flex items-center justify-between mb-6">
+                    <div class="ov-pills flex items-center gap-3">
                       <div class="flex items-center gap-2">
                         <div class={cn("h-[8px] w-[8px] rounded-full", nodeRunning() ? "bg-green pulse-live-green" : "bg-text-muted")} />
                         <span class="text-[13px] font-medium text-text">{nodeRunning() ? "Online" : "Offline"}</span>
@@ -750,7 +750,7 @@ const ControlCenter: Component = () => {
                       {sync()?.uptimeSec != null ? `Uptime ${sync()!.uptimeSec}s` : "Start the node to live-tail tip"}
                     </span>
                   </div>
-                  <div class="flex items-center gap-6 mb-5">
+                  <div class="ov-progress flex items-center gap-6 mb-5">
                     <ProgressRing
                       value={pct()}
                       size={100}
@@ -939,19 +939,19 @@ const ControlCenter: Component = () => {
                       <div class="glass-card p-4">
                         <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
                           <div class="text-[11px] font-semibold text-text-secondary">Resources</div>
-                          <span class="truncate font-mono text-[11px] text-text-dim" title={sys().cpuModel ?? ""}>
+                          <span class="w-full break-all font-mono text-[11px] text-text-dim" title={sys().cpuModel ?? ""}>
                             {node()?.pid ? `pid ${node()!.pid}` : "not running"}
                             {node()?.threads != null ? ` · ${node()!.threads} threads` : ""}
                             {sync()?.multiPeer ? ` · ${sync()!.multiPeer!.validationWorkers} workers` : ""}
                             {` · ${sys().cpus} cores · ${sys().platform}/${sys().arch}`}
                           </span>
                         </div>
-                        <div class="mb-3 flex items-center gap-2 text-[10px]">
+                        <div class="mb-3 flex flex-wrap items-center gap-2 text-[10px]">
                           <span class="text-text-dim">window</span>
                           <For each={[...HISTORY_WINDOWS_MIN]}>
                             {(m) => (
                               <button
-                                class={cn("rounded-[4px] border px-2 py-0.5 font-mono", windowMin() === m ? "border-accent/30 bg-accent-dim text-accent" : "border-border text-text-secondary hover:text-text")}
+                                class={cn("whitespace-nowrap rounded-[4px] border px-2 py-0.5 font-mono", windowMin() === m ? "border-accent/30 bg-accent-dim text-accent" : "border-border text-text-secondary hover:text-text")}
                                 onClick={() => setWindowMin(m)}
                               >
                                 {m} min
@@ -1090,7 +1090,7 @@ const ControlCenter: Component = () => {
                 </div>
 
                 <div class="glass-card p-4">
-                  <div class="mb-3 flex items-center justify-between">
+                  <div class="mb-3 flex flex-wrap items-center justify-between gap-1">
                     <div class="text-[11px] font-semibold text-text-secondary">Multi-peer sync · honesty & pipeline</div>
                     <span class="font-mono text-[11px] text-text-dim">
                       quorum {mp()?.quorum ?? "—"} · {mp()?.validationWorkers ?? "—"} validation worker{(mp()?.validationWorkers ?? 0) === 1 ? "" : "s"}
@@ -1243,7 +1243,7 @@ const ControlCenter: Component = () => {
                       Attached: this node runs under its own supervisor on port {activeConfig()?.port}; the app follows it and never starts, stops or wipes it.
                     </Show>
                   </p>
-                  <div class="flex flex-wrap items-center gap-2" title="Follow a node this app did not start (a supervisor-run relay or block producer) by its HTTP port.">
+                  <div class="cfg-attach flex flex-wrap items-center gap-2" title="Follow a node this app did not start (a supervisor-run relay or block producer) by its HTTP port.">
                     <label class="text-[12px] text-text-dim" for="attachPort">Attach a running node · port</label>
                     <input
                       id="attachPort"
@@ -1256,7 +1256,7 @@ const ControlCenter: Component = () => {
                       Attach
                     </button>
                   </div>
-                  <div class="flex flex-wrap gap-2">
+                  <div class="cfg-actions flex flex-wrap gap-2">
                     <span data-tooltip={blockedBecause("startNode") ?? "Spawn the node for this instance."}>
                       <button onClick={() => void handleStart()} disabled={busy() || !!blockedBecause("startNode")} class={btnPrimary}>
                         Start
@@ -1359,7 +1359,7 @@ const ControlCenter: Component = () => {
                       </div>
                     </div>
                   </Show>
-                  <div class="flex flex-wrap gap-2">
+                  <div class="action-grid flex flex-wrap gap-2">
                     <span data-tooltip={blockedBecause("bootstrap") ?? "Download the latest Mithril snapshot, verify its certificate chain (pure TS) and import it into the chain DB."}>
                       <button onClick={() => void handleBootstrap()} disabled={busy() || !!blockedBecause("bootstrap")} class={btnPrimary}>
                         Start bootstrap
@@ -1413,7 +1413,7 @@ const ControlCenter: Component = () => {
             <Show when={page() === "transactions"}>
               <div class="flex flex-col gap-4">
                 <div class="glass-card p-5">
-                  <div class="mb-2 flex items-center justify-between">
+                  <div class="tx-head mb-2 flex items-center justify-between">
                     <div class="text-[13px] font-semibold text-text">Submit a transaction</div>
                     <span class="text-[11px] text-text-dim">signed tx CBOR (hex) → POST /api/v0/tx/submit → local mempool → hot peers pull it</span>
                   </div>
@@ -1438,7 +1438,7 @@ const ControlCenter: Component = () => {
                   </div>
                 </div>
                 <div class="glass-card p-5">
-                  <div class="mb-2 flex items-center justify-between">
+                  <div class="tx-head mb-2 flex items-center justify-between">
                     <div class="text-[13px] font-semibold text-text">Local mempool</div>
                     <span class="font-mono text-[11px] text-text-dim">{mempoolSnap()?.ok ? `${mempoolSnap()!.count} tx` : mempoolSnap()?.error ?? (nodeRunning() ? "…" : "node stopped")}</span>
                   </div>

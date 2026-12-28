@@ -33,8 +33,9 @@ class FakeDb {
 const vrf = (b: number) => new Uint8Array(64).fill(b);
 
 describe("chain-selection switch (config)", () => {
-    test("legacy by default; praos and genesis by config or flag", () => {
-        expect(resolveChainSelection({})).toEqual({ chainSelection: "legacy", mode: "praos" });
+    test("praos by default; legacy and genesis by config or flag", () => {
+        expect(resolveChainSelection({})).toEqual({ chainSelection: "praos", mode: "praos" });
+        expect(resolveChainSelection({ consensus: { chainSelection: "legacy" } })).toEqual({ chainSelection: "legacy", mode: "praos" });
         expect(resolveChainSelection({ consensus: { chainSelection: "praos" } })).toEqual({ chainSelection: "praos", mode: "praos" });
         expect(resolveChainSelection({ consensus: { mode: "genesis" } })).toEqual({ chainSelection: "praos", mode: "genesis" });
         expect(resolveChainSelection({ consensus: { chainSelection: "shadow", mode: "genesis" } })).toEqual({ chainSelection: "shadow", mode: "genesis" });

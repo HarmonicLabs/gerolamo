@@ -1,0 +1,54 @@
+diff --git a/dist/eras/conway/header/ConwayHeaderBody.js b/dist/eras/conway/header/ConwayHeaderBody.js
+--- a/dist/eras/conway/header/ConwayHeaderBody.js
++++ b/dist/eras/conway/header/ConwayHeaderBody.js
+@@ -140,9 +140,10 @@
+         _cOpCert = _a[8], // operational_cert
+         _cProtVer = _a[9] // protocol_version
+         ;
++        var _isNullPrevHash = _cPrevHash === undefined || (_cPrevHash instanceof cbor_1.CborSimple && _cPrevHash.simple === null);
+         if (!(_cBlockNo instanceof cbor_1.CborUInt &&
+             _cSlotNo instanceof cbor_1.CborUInt &&
+-            (_cPrevHash instanceof cbor_1.CborBytes || _cPrevHash === undefined) && // Allow nil per CDDL
++            (_cPrevHash instanceof cbor_1.CborBytes || _isNullPrevHash) && // Allow nil per CDDL
+             _cIssuerVkey instanceof cbor_1.CborBytes &&
+             _cVrfVkey instanceof cbor_1.CborBytes &&
+             _cBlockBodySize instanceof cbor_1.CborUInt &&
+@@ -152,7 +153,7 @@
+         var conwayHeaderBody = new ConwayHeaderBody({
+             blockNumber: Number(_cBlockNo.num),
+             slot: _cSlotNo.num,
+-            prevHash: (_cPrevHash === undefined ? undefined : (0, strictCbor_1.definiteBytes)(_cPrevHash, "ConwayHeaderBody prev_hash")),
++            prevHash: (_isNullPrevHash ? undefined : (0, strictCbor_1.definiteBytes)(_cPrevHash, "ConwayHeaderBody prev_hash")),
+             issuerPubKey: (0, strictCbor_1.definiteBytes)(_cIssuerVkey, "ConwayHeaderBody issuer_vkey"),
+             vrfPubKey: (0, strictCbor_1.definiteBytes)(_cVrfVkey, "ConwayHeaderBody vrf_vkey"),
+             vrfResult: Vrf_1.VrfCert.fromCborObj(_cVrfCert),
+diff --git a/dist/eras/dijkstra/tx/DijkstraCertificates.js b/dist/eras/dijkstra/tx/DijkstraCertificates.js
+--- a/dist/eras/dijkstra/tx/DijkstraCertificates.js
++++ b/dist/eras/dijkstra/tx/DijkstraCertificates.js
+@@ -67,9 +67,11 @@
+         _this = _super.call(this, { poolParams: cert.poolParams }, cborRef) || this;
+         _this.blsKey = (_a = cert.blsKey) !== null && _a !== void 0 ? _a : null;
+         _this.blsKeyExplicitNil = _this.blsKey === null && cert.blsKeyExplicitNil === true;
+-        if (_this.blsKey !== null && !(_this.blsKey.publicKey instanceof Uint8Array && _this.blsKey.publicKey.length === 96 &&
+-            _this.blsKey.possessionProof instanceof Uint8Array && _this.blsKey.possessionProof.length === 48))
+-            throw new Error("invalid bls_key: expected [bytes .size 96, bytes .size 48]");
++        if (_this.blsKey !== null && !(_this.blsKey.publicKey instanceof Uint8Array &&
++            _this.blsKey.possessionProof instanceof Uint8Array &&
++            ((_this.blsKey.publicKey.length === 192 && _this.blsKey.possessionProof.length === 96) ||
++                (_this.blsKey.publicKey.length === 96 && _this.blsKey.possessionProof.length === 48))))
++            throw new Error("invalid bls_key: expected [bytes .size 192, bytes .size 96] or [bytes .size 96, bytes .size 48]");
+         return _this;
+     }
+     DijkstraCertPoolRegistration.prototype.toCborObj = function () {
+@@ -96,8 +98,9 @@
+         if (fourth instanceof cbor_1.CborArray) {
+             var _a = __read(fourth.array, 2), pk = _a[0], pop = _a[1];
+             if (!(fourth.array.length === 2 &&
+-                pk instanceof cbor_1.CborBytes && pk.bytes.length === 96 &&
+-                pop instanceof cbor_1.CborBytes && pop.bytes.length === 48))
++                pk instanceof cbor_1.CborBytes && pop instanceof cbor_1.CborBytes &&
++                ((pk.bytes.length === 192 && pop.bytes.length === 96) ||
++                    (pk.bytes.length === 96 && pop.bytes.length === 48))))
+                 throw new InvalidCborFormatError_1.InvalidCborFormatError("DijkstraCertPoolRegistration: invalid bls_key");
+             blsKey = { publicKey: pk.bytes, possessionProof: pop.bytes };
+             rest = __spreadArray([arr[0], arr[1]], __read(arr.slice(3)), false);

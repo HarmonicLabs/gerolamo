@@ -1,5 +1,6 @@
 import { settings } from "../config/settings";
 import { plutusPhase2Totals } from "../consensus/BlockBodyValidator";
+import { lastEpochStartCheck } from "../consensus/nonceStartCheck";
 import { equivocationStats } from "../consensus/equivocation";
 import { statsHtmlPage } from "./statsPage";
 import { govRuleSummary } from "../consensus/governance/govValidate";
@@ -65,7 +66,7 @@ import {
     setTipListener,
     setPeersListener,
 } from "./liveEvents";
-import { blockStoreMode, getNodeBlockStore, primaryBlockStore, relayChainStoreOverride } from "../storage/nodeBlockStore";
+import { blockStoreBroken, blockStoreMode, blockStoreMirrorFailures, getNodeBlockStore, primaryBlockStore, relayChainStoreOverride } from "../storage/nodeBlockStore";
 import { recentOnSelectedChain, getBlockBySlot as storeBlockBySlot, getBlockByHash as storeBlockByHash } from "../storage/blockReads";
 import type { BlockStore } from "../storage/blockStore";
 import { blockNoOf } from "../storage/volatileStore";
@@ -84,11 +85,11 @@ async function recentBlocksCached(): Promise<Array<{ slot: number; hash: string;
 }
 
 /** cardano-node-format block store status for the stats page (docs/PLAN_CHUNK_STORE.md). */
-async function blockStoreSummary(): Promise<{ mode: string; dir: string; chunks: number; immutableSlot: number | null; volatileBlocks: number; relayStore: string } | null> {
+async function blockStoreSummary(): Promise<{ mode: string; dir: string; chunks: number; immutableSlot: number | null; volatileBlocks: number; relayStore: string; mirrorFailures: number; broken: boolean } | null> {
     const store = getNodeBlockStore();
     if (!store) return null;
     const tip = await store.immutableTip().catch(() => null);
-    return { mode: blockStoreMode(), dir: store.dir, chunks: store.chunks.chunks().length, immutableSlot: tip?.slot ?? null, volatileBlocks: store.volatile.size, relayStore: relayChainStoreOverride() ? "chunks" : "sqlite" };
+    return { mode: blockStoreMode(), dir: store.dir, chunks: store.chunks.chunks().length, immutableSlot: tip?.slot ?? null, volatileBlocks: store.volatile.size, relayStore: relayChainStoreOverride() ? "chunks" : "sqlite", mirrorFailures: blockStoreMirrorFailures(), broken: blockStoreBroken() };
 }
 
 /**
@@ -234,6 +235,8 @@ async function buildMetricsPayload(
         /** "data" (outbound only) or "relay" (accepts inbound N2N). */
         role: resolveNodeRole(config),
         producer: getBlockProducer()?.stats() ?? null,
+        /** Epoch-start nonce state check from the last bootstrap (null before it ran). */
+        nonceStartCheck: lastEpochStartCheck(),
         /** Two different valid headers from one pool for one slot (consensus/equivocation.ts): totals and the newest pairs. */
         equivocations: equivocationStats(),
         recentBlocks: await recentBlocksCached(),

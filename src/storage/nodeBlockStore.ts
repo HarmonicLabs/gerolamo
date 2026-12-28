@@ -16,7 +16,7 @@ import { sql } from "../sql";
 import { logger } from "../utils/logger";
 import { BlockStore } from "./blockStore";
 import { ChunkRelayChainStore } from "../network/n2n/ChunkRelayChainStore";
-import { chainConnects, persistSelectedTipTo, setSelectedTipHash } from "./blockReads";
+import { chainConnects, flushSelectedTip, persistSelectedTipTo, setSelectedTipHash } from "./blockReads";
 import { existsSync } from "node:fs";
 import type { RelayChainStore } from "../network/n2n/RelayChainStore";
 import { epochForSlot, firstSlotOfEpoch, normalizeEpochNetwork, type EpochNetwork } from "../utils/epochFromSlotCalculations";
@@ -45,6 +45,27 @@ export function blockStoreMode(): "mirror" | "primary" {
 /** The store when it must answer block reads (primary mode and open); null otherwise. */
 export function primaryBlockStore(): BlockStore | null {
     return storeMode === "primary" ? nodeStore : null;
+}
+
+let mirrorFailureCount = 0;
+let broken = false;
+
+/** A block-store write/promote failed: writes are not landing (surfaced as blockStore.mirrorFailures). */
+export function noteBlockStoreMirrorFailure(): number {
+    return ++mirrorFailureCount;
+}
+
+export function blockStoreMirrorFailures(): number {
+    return mirrorFailureCount;
+}
+
+/** Latch that a promote failed even after the tail-repair retry: the chunk store needs repair/restart. */
+export function markBlockStoreBroken(): void {
+    broken = true;
+}
+
+export function blockStoreBroken(): boolean {
+    return broken;
 }
 
 export function resolveBlockStoreDir(config: NodeBlockStoreConfig): string | null {
@@ -127,7 +148,9 @@ export async function catchUpFromSqlite(store: BlockStore, k: number): Promise<{
         try {
             promoted = (await store.promote(tipHash, k)).promoted;
         } catch (err) {
-            log.warn(`Block store promote after catch-up failed: ${(err as Error).message}`);
+            noteBlockStoreMirrorFailure();
+            markBlockStoreBroken();
+            log.error(`Block store promote after catch-up failed (tail repair retry also failed): ${(err as Error).message}`);
         }
     }
     if (copied || promoted) log.info(`Block store catch-up: ${copied} block(s) copied from SQLite, ${promoted} promoted into chunks${tipSlot != null ? `, tip slot ${tipSlot}` : ""}`);
@@ -186,6 +209,7 @@ export async function flushPrimaryBlockStore(): Promise<void> {
 export function noteSelectedTip(hash: Uint8Array): void {
     relayStore?.setTip(hash);
     setSelectedTipHash(hash);
+    flushSelectedTip(); // durable hand-off: the SQLite range is already committed at this point
 }
 
 /**

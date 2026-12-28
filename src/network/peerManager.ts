@@ -237,8 +237,8 @@ export interface GerolamoConfig {
     readonly utxorpc?: { enabled?: boolean; host?: string; port?: number };
     /**
      * Chain selection and consensus mode (consensus/chainsel/ChainSelDriver.ts). `chainSelection`:
-     * "legacy" (default: primary + verifier votes) or "praos" (ouroboros-consensus candidate
-     * fragments); `mode`: "praos" (default) or "genesis" (GSM + LoE + GDD; implies chainSelection praos).
+     * "praos" (default: primary computes the best candidate from every hot peer) or "legacy" (primary + verifier votes).
+     * `mode`: "praos" (default) or "genesis" (GSM + LoE + GDD; implies chainSelection praos).
      * Env overrides: --chain-selection, --consensus-mode.
      */
     readonly consensus?: import("../consensus/chainsel/ChainSelDriver").ConsensusConfigLike["consensus"];
@@ -366,6 +366,20 @@ function getPeerAccessor(): PeerAccessor {
                 if (c.isSyncing) return c;
             }
             return clientsByKey.values().next().value ?? null;
+        },
+        hotPeers(): PeerClient[] {
+            const out: PeerClient[] = [];
+            const add = (c: PeerClient | null | undefined) => {
+                if (c && !c.isTerminated && !out.includes(c)) out.push(c);
+            };
+            if (governor) {
+                for (const key of governor.snapshot().hotKeys) {
+                    add((governor.getClientByIdOrKey(key) as PeerClient | null) ?? clientsByKey.get(key) ?? clientsById.get(key));
+                }
+            }
+            // Fallback: any other live client (a peer that does not serve protocol 19 may reset its connection).
+            for (const c of clientsByKey.values()) add(c);
+            return out;
         },
     };
 }
@@ -1269,21 +1283,15 @@ export function createHttpPeerManager(): {
         async submitTx({ txCbor }: { txCbor: Uint8Array }) {
             // Validating mempool: the ledger rules decide, and hot peers pull the tx from it.
             const vm = getMempool();
-            if (vm) {
-                const r = await vm.addTx(txCbor, "http");
-                emitMempool();
-                const m = vm.measures();
-                return { status: r.ok ? "success" : `rejected: ${r.reasons.slice(0, 3).join("; ")}`, nTxs: m.txCount, availableSpace: Math.max(0, m.bytes.capacity - m.bytes.size) };
+            if (!vm) {
+                // Fail closed (audit slice 5): without the validating mempool nothing is admitted; the
+                // unvalidated shared pool is never fed from the HTTP API.
+                return { status: "rejected: validating mempool unavailable", nTxs: 0, availableSpace: 0 };
             }
-            const peer = getPeerAccessor().pickHotPeer();
-            if (!peer) {
-                throw new Error("No hot peer available for tx submit");
-            }
-            // The mempool is shared by every peer connection; any hot peer's client
-            // appends to it, and every hot peer serves it on TxSubmission requests.
-            const r = await peer.submitToSharedMempool(txCbor);
+            const r = await vm.addTx(txCbor, "http");
             emitMempool();
-            return { status: String(r.status), nTxs: Number(r.nTxs), availableSpace: Number(r.aviableSpace) };
+            const m = vm.measures();
+            return { status: r.ok ? "success" : `rejected: ${r.reasons.slice(0, 3).join("; ")}`, nTxs: m.txCount, availableSpace: Math.max(0, m.bytes.capacity - m.bytes.size) };
         },
         getGovernorSnapshot: () => getGovernorSnapshot(),
         getBestPeerTipSlot: () => getBestPeerTipSlot(),

@@ -13,6 +13,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, open as openFile, stat } from "node:fs/promises";
 import { dirname } from "node:path";
+import { syncDir } from "./durableFs";
 
 export const HASH_INDEX_RECORD = 40;
 
@@ -152,7 +153,9 @@ export class HashIndex {
 
     private async ensureDir(): Promise<void> {
         if (this.dirReady) return;
-        await mkdir(dirname(this.path), { recursive: true });
+        const dir = dirname(this.path);
+        await mkdir(dir, { recursive: true });
+        await syncDir(dir);
         this.dirReady = true;
     }
 
@@ -175,6 +178,7 @@ export class HashIndex {
             const fh = await openFile(this.path, "r+");
             try {
                 await fh.truncate(whole);
+                await fh.sync();
             } finally {
                 await fh.close();
             }

@@ -46,7 +46,7 @@ with `--set key.path=value`. Secrets have no plain flag: put them in config.json
 | `--block-store-mode <mirror\|primary>` | `blockStoreMode` | `"primary"` | Block store role | `GEROLAMO_BLOCK_STORE_MODE` |
 | `--relay-store <sqlite\|chunks>` | `relayStore` | `"sqlite"` | Store the N2N servers read blocks from | `GEROLAMO_RELAY_STORE` |
 | `--block-fsync <batch\|block\|none>` | `blockFsync` | `"batch"` | fsync policy for block files | `GEROLAMO_BLOCK_FSYNC` |
-| `--ledger-store <sqlite\|dual\|lmdb>` | `ledgerStore` | `"sqlite"` | Ledger state backend | `GEROLAMO_LEDGER_STORE` |
+| `--ledger-store <sqlite\|dual\|lmdb>` | `ledgerStore` | `"lmdb"` | Ledger state backend (sqlite answers only LSQ tags 0,1,3,6,15,16,29; governance 23-32 needs lmdb) | `GEROLAMO_LEDGER_STORE` |
 | `--ledger-dir <path>` | `ledgerDir` | - | LMDB ledger directory (default: <dir of db-path>/ledger) | `GEROLAMO_LEDGER_DIR` |
 | `--ledger-sql-writes` / `--no-ledger-sql-writes` | `ledgerSqlWrites` | `true` | Also write ledger state to SQLite in lmdb mode | `GEROLAMO_LEDGER_SQL_WRITES` |
 | `--ledger-keep-epochs <int>` | `ledgerKeepEpochs` | `30` | Epochs of report history kept (at least 4) | `GEROLAMO_LEDGER_KEEP_EPOCHS` |
@@ -63,7 +63,7 @@ with `--set key.path=value`. Secrets have no plain flag: put them in config.json
 | Flag | config.json | Default | Meaning | Replaces |
 |---|---|---|---|---|
 | `--experimental-hard-forks` / `--no-experimental-hard-forks` | `experimentalHardForksEnabled` | - | Make the Dijkstra era reachable | `GEROLAMO_EXPERIMENTAL_HARD_FORKS` |
-| `--chain-selection <legacy\|shadow\|praos>` | `consensus.chainSelection` | `"legacy"` | Chain selection | `GEROLAMO_CHAIN_SELECTION` |
+| `--chain-selection <legacy\|shadow\|praos>` | `consensus.chainSelection` | `"praos"` | Chain selection | `GEROLAMO_CHAIN_SELECTION` |
 | `--consensus-mode <praos\|genesis>` | `consensus.mode` | `"praos"` | Consensus mode | `GEROLAMO_CONSENSUS_MODE` |
 | `--csj` / `--no-csj` | `consensus.csj` | `true` | ChainSync Jumping in genesis mode | `GEROLAMO_CSJ` |
 | `--defer-vrf` / `--no-defer-vrf` | `consensus.deferVrf` | `true` | Defer VRF checks of epoch-boundary headers (off: hold them) | `GEROLAMO_DEFER_VRF` |

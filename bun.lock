@@ -42,6 +42,7 @@
     },
   },
   "patchedDependencies": {
+    "@harmoniclabs/cardano-ledger-ts@vendor/harmoniclabs-cardano-ledger-ts-0.6.1.tgz": "patches/@harmoniclabs%2Fcardano-ledger-ts@vendor%2Fharmoniclabs-cardano-ledger-ts-0.6.1.tgz.patch",
     "@harmoniclabs/ouroboros-miniprotocols-ts@0.0.6-dev0": "patches/@harmoniclabs%2Fouroboros-miniprotocols-ts@0.0.6-dev0.patch",
     "@harmoniclabs/plutus-machine@3.0.3": "patches/@harmoniclabs%2Fplutus-machine@3.0.3.patch",
     "@harmoniclabs/plutus-data@vendor/harmoniclabs-plutus-data-2.1.0.tgz": "patches/@harmoniclabs%2Fplutus-data@vendor%2Fharmoniclabs-plutus-data-2.1.0.tgz.patch",
@@ -110,7 +111,7 @@
 
     "@harmoniclabs/plutus-machine": ["@harmoniclabs/plutus-machine@3.0.3", "", { "dependencies": { "@harmoniclabs/bigint-utils": "^1.0.0", "@harmoniclabs/cardano-costmodels-ts": "^1.6.1", "@harmoniclabs/crypto": "^0.3.0", "@harmoniclabs/obj-utils": "^1.0.0", "@harmoniclabs/uint8array-utils": "^1.0.3", "@noble/curves": "1.9.7", "@noble/hashes": "1.7.2" }, "peerDependencies": { "@harmoniclabs/cbor": "^2.0.1", "@harmoniclabs/plutus-data": "^2.0.1", "@harmoniclabs/uplc": "^2.0.6" } }, "sha512-G/nU8H+om2H2c2nqRtXba1K8Q5TrezwXSP1LwjOAfyr9weQqFRfdmrIe0zC0RJKiMMi/KwMISj1cDYqdrqlU/w=="],
 
-    "@harmoniclabs/shared-cardano-mempool-ts": ["@harmoniclabs/shared-cardano-mempool-ts@vendor/harmoniclabs-shared-cardano-mempool-ts-0.0.0.tgz", { "dependencies": { "@harmoniclabs/uint8array-utils": "^1.0.0" } }, "sha512-8ywDuhpVM1jblh/c+FCjinhVTttw3aZdaGDvJaUR7S2QbsGiGgN6x2OhLBYIWsE0y6GSN8sOtMKsAcv0yaW9wQ=="],
+    "@harmoniclabs/shared-cardano-mempool-ts": ["@harmoniclabs/shared-cardano-mempool-ts@vendor/harmoniclabs-shared-cardano-mempool-ts-0.0.0.tgz", { "dependencies": { "@harmoniclabs/uint8array-utils": "^1.0.0" } }, "sha512-Hr9efwpMTvf0XS7wxxBA5lG5aGJxrbPvGqZG/Ad+EWVKtf+27IR8O7mZ4eXgQgzLrKv8E2v3KOI9Yr3AFgh27g=="],
 
     "@harmoniclabs/uint8array-utils": ["@harmoniclabs/uint8array-utils@1.0.4", "", {}, "sha512-Z454prSbX4geXGHyjjcn9vm6u9NsD3VJykv8f8yE1VjIXSPitaLPEnm8u2+B+GMp1chYlLilOq+kW4OvJ6y28A=="],
 

@@ -14,6 +14,7 @@ import { processChunk } from "../state";
 import { writeMithrilProgress, type MithrilProgress } from "./progress";
 import { epochForSlot, setEpochNetwork } from "../utils/epochFromSlotCalculations";
 import { probeAncillaryLedger } from "../state/mithril";
+import { writeFileAtomic } from "../storage/durableFs";
 import { ANCILLARY_VKEYS, parseAncillaryManifest, verifyAncillary } from "./ancillaryManifest";
 import type { Logger } from "../utils/logger";
 import {
@@ -152,7 +153,7 @@ async function importLedgerStateFromAncillary(a: { ledger?: string; dbPath?: str
  * immutable directory as they are; the ledger state, when imported, pins the node's selected tip
  * to the state's block so the node syncs the rest from peers on its first start.
  */
-async function finishBlockStore(a: { blockStore: string; immutableDir: string; logger: Logger; prog: (p: Partial<MithrilProgress>) => void; state: { slot: number; blockHash: string } | null }): Promise<void> {
+async function finishBlockStore(a: { blockStore: string; immutableDir: string; logger: Logger; prog: (p: Partial<MithrilProgress>) => void; state: { slot: number; blockHash: string } | null; digests?: Map<string, string> }): Promise<void> {
     const { logger } = a;
     const { seedImmutableDir } = await import("../storage/seed");
     const { ChunkStore } = await import("../storage/chunkStore");
@@ -160,7 +161,7 @@ async function finishBlockStore(a: { blockStore: string; immutableDir: string; l
     const dstImm = join(a.blockStore, "immutable");
     a.prog({ phase: "apply", message: `placing the chunks under ${dstImm}` });
     const t0 = Date.now();
-    const seeded = await seedImmutableDir(a.immutableDir, dstImm);
+    const seeded = await seedImmutableDir(a.immutableDir, dstImm, a.digests);
     logInfo(logger, `Block store ${a.blockStore}: ${seeded.chunks} chunks in place (${seeded.linked} files hardlinked, ${seeded.copied} copied, ${seeded.skipped} already there) in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
     const store = await ChunkStore.open(dstImm, { chunkSlots: chunkSlotsForNetwork(a.immutableDir), hashIndexPath: join(a.blockStore, "gerolamo", "hash-index.bin") });
     const tip = await store.tip();
@@ -175,7 +176,7 @@ async function finishBlockStore(a: { blockStore: string; immutableDir: string; l
         // tip is the ledger's tip (the node fetches them again from peers), as the SQLite importer did.
         const dropped = await store.truncateAfter(a.state.slot);
         await mkdir(join(a.blockStore, "gerolamo"), { recursive: true });
-        await Bun.write(join(a.blockStore, "gerolamo", "selected-tip.hex"), got);
+        await writeFileAtomic(join(a.blockStore, "gerolamo", "selected-tip.hex"), new TextEncoder().encode(got));
         const after = await store.tip();
         logInfo(logger, `Selected tip pinned to the ledger state's block (slot ${a.state.slot}); ${dropped} later block(s) dropped from the last chunk, chunk store tip now slot ${after?.slot}`);
     }
@@ -291,6 +292,7 @@ async function runTsBootstrapInner(
     let downloaded: number[] = [];
     let detail: Awaited<ReturnType<typeof client.getCardanoDatabaseV2>> | null =
         null;
+    let verifiedDigests: Map<string, string> | undefined;
 
     const maxBeacon = selected.beacon.immutable_file_number;
     let from = Math.max(0, opts.fromChunk ?? 0);
@@ -389,6 +391,8 @@ async function runTsBootstrapInner(
                 for (const [rel, h] of Object.entries(manifest.data)) if (/^immutable\/\d+\.(chunk|primary|secondary)$/.test(rel)) ancillaryDigests.set(rel.slice("immutable/".length), h);
             }
         }
+        verifiedDigests = new Map(verified.digests);
+        for (const [name, digest] of ancillaryDigests) verifiedDigests.set(name, digest.toLowerCase());
         const range = opts.skipDownload ? { from: 0, to: -1 } : { from, to };
         let check = await verifyImmutableFiles(immutableDir, range, verified, ancillaryDigests);
         // A resumed download dir can hold trios from an older snapshot (e.g. the ancillary archive's
@@ -430,7 +434,7 @@ async function runTsBootstrapInner(
             if (!ancillaryDir) throw new Error(`--ledger-state: no ancillary ledger directory under ${downloadDir}`);
             state = await importLedgerStateFromAncillary({ ledger: opts.ledger, dbPath: opts.dbPath, downloadDir, ancillaryDir, network: opts.network, vkey: opts.ancillaryVkey, logger, prog, trimSqliteBlocks: false });
         }
-        await finishBlockStore({ blockStore: resolve(opts.blockStore), immutableDir, logger, prog, state });
+        await finishBlockStore({ blockStore: resolve(opts.blockStore), immutableDir, logger, prog, state, digests: verifiedDigests });
         return { engine, snapshotHash: selected.hash, certificateHash: selected.certificate_hash, immutableDir, ancillaryDir, downloadedChunks: downloaded, appliedChunks: [], verified: true };
     }
     if (opts.skipApply) {

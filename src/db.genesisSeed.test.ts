@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initSql, sql } from "./sql";
-import { ensureInitialized, SNAPSHOT_UTXO_MARKER, seedGenesisUtxosIfMissing } from "./db";
+import { ensureInitialized, seedGenesisLedgerState, SNAPSHOT_UTXO_MARKER, seedGenesisUtxosIfMissing } from "./db";
 
 // Bug 350: the Byron genesis output was re-seeded into a snapshot-imported ledger.
 const dir = mkdtempSync(join(tmpdir(), "gerolamo-genesis-seed-"));
@@ -25,5 +25,21 @@ describe("seedGenesisUtxosIfMissing", () => {
         const r = await seedGenesisUtxosIfMissing(genesis);
         expect([r.inserted, r.skipped]).toEqual([1, undefined]);
         expect(await count()).toBe(1);
+    });
+    test("seeds Shelley extraConfig initial fund, pool, delegation and stake balance idempotently", async () => {
+        const cred = "cc".repeat(28), pool = "aa".repeat(28), addr = "addr_test1" + "00".repeat(1);
+        const g: any = {
+            utxos: [{ utxo_ref: "ff".repeat(32) + ":0", tx_out: JSON.stringify({ address: addr, amount: "900000000", assets: {} }), tx_hash: "ff".repeat(32), address: addr, lovelace: "900000000", stake_key: cred }],
+            pools: [{ poolId: pool, vrf: "bb".repeat(32), params: { pledge: "0", cost: "0", marginNum: "0", marginDen: "1", rewardAccount: "dd".repeat(28), owners: [] } }],
+            accounts: [{ cred, pool, ptr: [0, 0, 0] }],
+        };
+        expect(await seedGenesisLedgerState(g)).toEqual({ utxos: 1, pools: 1, accounts: 1 });
+        expect(await seedGenesisLedgerState(g)).toEqual({ utxos: 0, pools: 0, accounts: 0 });
+        const bal = (await sql`SELECT lovelace FROM stake_balance WHERE stake_key = ${cred}`.values()) as unknown[][];
+        expect(String(bal[0]![0])).toBe("900000000");
+        expect(((await sql`SELECT pool_id FROM pool_params WHERE pool_id = ${pool}`.values()) as unknown[][]).length).toBe(1);
+        expect(((await sql`SELECT cred_type FROM stake WHERE lower(hex(stake_credentials)) = ${cred}`.values()) as unknown[][]).length).toBe(1);
+        expect(((await sql`SELECT pool_key_hash FROM delegations WHERE lower(hex(stake_credentials)) = ${cred}`.values()) as unknown[][]).length).toBe(1);
+        expect(((await sql`SELECT stake_key FROM stake_pointers WHERE cert_ix = 0`.values()) as unknown[][]).length).toBe(1);
     });
 });

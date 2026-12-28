@@ -2,7 +2,7 @@ import { which } from "bun";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { availableParallelism, cpus, homedir } from "node:os";
-import { hasStartEntry, packageVersion, resolveRepoRoot } from "./paths";
+import { androidRoot, hasStartEntry, packageVersion, resolveRepoRoot } from "./paths";
 import type { DetectResult } from "../shared/types";
 
 const BUN_CANDIDATES = [
@@ -40,6 +40,19 @@ async function bunVersion(bunPath: string): Promise<string | null> {
 
 export async function detectInstallation(preferredRepo?: string | null): Promise<DetectResult> {
   try {
+    const android = androidRoot();
+    if (android) {
+      return {
+        ok: true,
+        bunPath: process.execPath,
+        bunVersion: Bun.version,
+        repoPath: android,
+        repoVersion: packageVersion(android),
+        hasStartEntry: true,
+        hostCores: hostCoreCount(),
+        error: null,
+      };
+    }
     const bunPath = resolveBunPath(null);
     let repoPath: string | null = null;
     if (preferredRepo && existsSync(join(preferredRepo, "src", "index.ts"))) {

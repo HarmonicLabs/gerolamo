@@ -10,7 +10,7 @@
  */
 import type { MultiEraBlock } from "@harmoniclabs/cardano-ledger-ts";
 import type { ByronProtocolParameters } from "../byron/byronUpdateCodec";
-import { effectiveRedeemers, evaluateAlonzoRules } from "./alonzoRules";
+import { effectiveRedeemers, evaluateAlonzoRules, paymentCredOf } from "./alonzoRules";
 import { outputAddressString } from "../../utils/byronAddressString";
 import { fromHex, toHex } from "@harmoniclabs/uint8array-utils";
 import { blake2b_256 } from "@harmoniclabs/crypto";
@@ -20,16 +20,19 @@ import type { UtxoRow } from "../../db/rulesQueries";
 import type { ValidationPool } from "../workers/ValidationPool";
 import { runWitnessVerifyJob, type WitnessItem } from "../workers/witnessJob";
 import { utxoRefOf, type ResolvedUtxo } from "./resolvedUtxo";
+import type { EraHistoryView } from "../hfc/hfc";
 import { extractLedgerTxOutMetadata } from "../../db/minibf/txOutMetadata";
 import { evaluateTxRules, type TxRuleParams } from "./txRules";
 import { unitsOf } from "./value";
 import { collectShelleyWitnesses } from "./witnesses";
 import { checkBlockTxPhase2, phase2Mode } from "./phase2";
 import { getEpochNetwork } from "../../utils/epochFromSlotCalculations";
-import { BlockRefScriptSize, checkHeaderProtVer, checkValidityInterval, rewardAccountKey, txRefScriptsSize } from "./ledgerChecks";
+import { BlockRefScriptSize, checkBlockSizes, checkHeaderProtVer, checkValidityInterval, invalidMetadatum, rewardAccountKey, txRefScriptsSize } from "./ledgerChecks";
 import { checkDijkstraBlock, dijkstraBlockAuxDataBytes, dijkstraRefScriptParams, isDijkstraEra, rewardMapEntries, subBodiesOf, subTransactionReads, subTransactionsOf } from "./dijkstraRules";
 import { requiredWitnesses } from "./requiredSigners";
 import { blockAuxDataBytes } from "./scriptDataHash";
+import { hashData } from "@harmoniclabs/plutus-data";
+import { Cbor } from "@harmoniclabs/cbor";
 
 export interface BlockRuleContext {
     config: any;
@@ -49,6 +52,8 @@ export interface BlockRuleContext {
     byronParams?: ByronProtocolParameters | null;
     /** Byron: the block's `[era, block]` bytes, for the on-chain transaction sizes. */
     rawBlock?: Uint8Array | null;
+    /** Plutus time translation for the validity bounds; null/absent = the linear network clock. */
+    eraHistory?: EraHistoryView | null;
 }
 
 export interface BlockRuleOutcome {
@@ -99,6 +104,29 @@ export function sliceLength(obj: any): number | null {
     return null;
 }
 
+/** Original block-array bytes (`[header, body...]`, without the era wrapper) of a MultiEraBlock. */
+function rawBlockBytesOf(block: any): Uint8Array | null {
+    try {
+        const bytes = block?.block?.cborRef?.toBuffer?.();
+        if (bytes instanceof Uint8Array) return bytes;
+    } catch {
+        /* */
+    }
+    return null;
+}
+
+/** Shelley genesis delegations (`genesis.genDelegs`) as genesis key → delegate key, lower-case hex. */
+function genesisDelegsOf(genesis: any): Map<string, string> | undefined {
+    const gd = genesis?.genDelegs;
+    if (!gd || typeof gd !== "object") return undefined;
+    const out = new Map<string, string>();
+    for (const [gk, v] of Object.entries(gd as Record<string, any>)) {
+        const d = v?.delegate;
+        if (d) out.set(gk.toLowerCase(), String(d).toLowerCase());
+    }
+    return out.size ? out : undefined;
+}
+
 export function ruleParams(params: EpochBodyParams | null, genesis: any, era: number, network: string): TxRuleParams {
     const raw = params?.raw ?? {};
     const pp = genesis?.protocolParams ?? {};
@@ -122,6 +150,9 @@ export function ruleParams(params: EpochBodyParams | null, genesis: any, era: nu
         maxTxExMem: raw.max_tx_ex_mem != null ? big(raw.max_tx_ex_mem, 0n) : null,
         maxTxExSteps: raw.max_tx_ex_steps != null ? big(raw.max_tx_ex_steps, 0n) : null,
         protocolMajor: params?.protocolMajor ?? numOrNull(raw.protocol_major_ver),
+        protocolMinor: numOrNull(raw.protocol_minor_ver) ?? numOrNull((pp.protocolVersion as any)?.minor),
+        epoch: params?.epoch ?? null,
+        genesisQuorum: numOrNull(genesis?.updateQuorum),
         maxValSize: era >= 5 ? params?.maxValSize ?? numOrNull(raw.max_val_size) : null,
         drepDeposit: era >= 7 && raw.drep_deposit != null ? big(raw.drep_deposit, 0n) : null,
     };
@@ -194,8 +225,14 @@ export interface BlockRuleInputs {
     stakeRegistered?: Map<string, boolean>;
     /** Treasury for `current_treasury_value` (constant within an epoch); absent/null: reported. */
     treasury?: bigint | null;
+    /** Genesis key hash → delegate key hash at the block's slot, for classic PPUP / MIR authorization; absent = unknown. */
+    genesisDelegs?: Map<string, string>;
+    /** Pending instantaneous rewards in the current epoch (key `${source}:${typedCredHex}`); absent = unknown. */
+    pendingMir?: Map<string, bigint>;
     /** Are the balances and the treasury exact (nodeLedgerStore `ledgerStateExact`)? Their rules are strict only then. */
     exactness?: { exact: boolean; why: string };
+    /** Conformance vectors build synthetic blocks with a dummy header; BBODY is not their rule. */
+    skipBlockSizes?: boolean;
 }
 
 /** What a block reads from the ledger (refs, pool ids, withdrawal credentials). */
@@ -247,6 +284,23 @@ export interface BlockOverlay {
     drepDelegation?: Map<string, boolean>;
     /** Stake registrations (true) and deregistrations (false) by the block's certificates, typed hex. */
     stakeRegistration?: Map<string, boolean>;
+    /** Net MIR pending deltas of the block's valid MIR certs, keyed `${source}:${typedCredHex}`. */
+    mirPendingDelta?: Map<string, bigint>;
+}
+
+/** Add a MIR certificate's per-credential deltas (pot-to-pot transfers have no credential key). */
+function addMirPendingDelta(out: Map<string, bigint>, cert: any): void {
+    if (Number(cert?.certType) !== 6) return;
+    const source = Number(cert.source ?? cert.pot ?? 0) === 1 ? 1 : 0;
+    const dest = cert.destination;
+    if (!Array.isArray(dest)) return;
+    for (const e of dest as any[]) {
+        const cred = e?.stakeCredentials ?? e?.stakeCreds ?? e?.credential;
+        const key = cred ? typedCredHexOf(cred) : null;
+        if (!key) continue;
+        const k = `${source}:${key}`;
+        out.set(k, (out.get(k) ?? 0n) + BigInt(String(e?.amount ?? 0)));
+    }
 }
 
 /** Stake-registration effect of one certificate: registrations 0, 7, 11, 12, 13; deregistrations 1, 8. */
@@ -280,6 +334,7 @@ export function shelleyBlockOverlay(block: MultiEraBlock): BlockOverlay {
     const withdrawnCreds = new Set<string>();
     const drepDelegation = new Map<string, boolean>();
     const stakeRegistration = new Map<string, boolean>();
+    const mirPendingDelta = new Map<string, bigint>();
     bodies.forEach((body: any, i: number) => {
         const txHashHex = String(body.hash?.toString?.() ?? "").toLowerCase();
         if (!txHashHex) return;
@@ -300,6 +355,7 @@ export function shelleyBlockOverlay(block: MultiEraBlock): BlockOverlay {
                 if (d) drepDelegation.set(d.key, d.delegated);
                 const r = stakeRegistrationEffect(c);
                 if (r) stakeRegistration.set(r.key, r.registered);
+                addMirPendingDelta(mirPendingDelta, c);
             }
             for (const e of rewardMapEntries(sb.withdrawals)) withdrawnCreds.add(e.key);
         }
@@ -311,13 +367,14 @@ export function shelleyBlockOverlay(block: MultiEraBlock): BlockOverlay {
             if (d) drepDelegation.set(d.key, d.delegated);
             const r = stakeRegistrationEffect(c);
             if (r) stakeRegistration.set(r.key, r.registered);
+            addMirPendingDelta(mirPendingDelta, c);
         }
         for (const w of (body.withdrawals?.map ?? []) as any[]) {
             const c = rewardAccountKey(w.rewardAccount);
             if (c) withdrawnCreds.add(c);
         }
     });
-    return { created, spent, poolsRegistered, withdrawnCreds, drepDelegation, stakeRegistration };
+    return { created, spent, poolsRegistered, withdrawnCreds, drepDelegation, stakeRegistration, mirPendingDelta };
 }
 
 /** Inputs for the next block as the ledger will look after `prev` is applied. */
@@ -350,7 +407,12 @@ export function applyOverlay(inputs: BlockRuleInputs, prev: BlockOverlay): Block
         stakeRegistered = new Map(stakeRegistered);
         for (const [k, v] of prev.stakeRegistration) stakeRegistered.set(k, v);
     }
-    return { resolved, pools, rewardBalances, rows, drepDelegated, stakeRegistered, treasury: inputs.treasury, exactness: inputs.exactness };
+    let pendingMir = inputs.pendingMir;
+    if (pendingMir && prev.mirPendingDelta?.size) {
+        pendingMir = new Map(pendingMir);
+        for (const [k, v] of prev.mirPendingDelta) pendingMir.set(k, (pendingMir.get(k) ?? 0n) + v);
+    }
+    return { resolved, pools, rewardBalances, rows, drepDelegated, stakeRegistered, treasury: inputs.treasury, genesisDelegs: inputs.genesisDelegs, pendingMir, exactness: inputs.exactness };
 }
 
 /**
@@ -369,9 +431,15 @@ export function applyOverlays(inputs: BlockRuleInputs, prevs: readonly BlockOver
     let balancesCopied = false;
     const drepDelegated = inputs.drepDelegated ? new Map(inputs.drepDelegated) : undefined;
     const stakeRegistered = inputs.stakeRegistered ? new Map(inputs.stakeRegistered) : undefined;
+    let pendingMir = inputs.pendingMir;
+    let pendingMirCopied = false;
     for (const prev of prevs) {
         if (drepDelegated && prev.drepDelegation) for (const [k, v] of prev.drepDelegation) drepDelegated.set(k, v);
         if (stakeRegistered && prev.stakeRegistration) for (const [k, v] of prev.stakeRegistration) stakeRegistered.set(k, v);
+        if (pendingMir && prev.mirPendingDelta?.size) {
+            if (!pendingMirCopied) { pendingMir = new Map(pendingMir); pendingMirCopied = true; }
+            for (const [k, v] of prev.mirPendingDelta) pendingMir.set(k, (pendingMir.get(k) ?? 0n) + v);
+        }
         for (const [r, u] of prev.created) if (!resolved.has(r)) resolved.set(r, u);
         for (const r of prev.spent) resolved.delete(r);
         if (rows && prev.spent.size) for (const r of prev.spent) rows.delete(r);
@@ -381,7 +449,7 @@ export function applyOverlays(inputs: BlockRuleInputs, prevs: readonly BlockOver
             for (const c of prev.withdrawnCreds) if (rewardBalances.has(c)) rewardBalances.set(c, 0n);
         }
     }
-    return { resolved, pools, rewardBalances, rows, drepDelegated, stakeRegistered, treasury: inputs.treasury, exactness: inputs.exactness };
+    return { resolved, pools, rewardBalances, rows, drepDelegated, stakeRegistered, treasury: inputs.treasury, genesisDelegs: inputs.genesisDelegs, pendingMir, exactness: inputs.exactness };
 }
 
 
@@ -393,6 +461,16 @@ export async function evaluateShelleyBlockWithInputs(block: MultiEraBlock, ctx: 
     const aux: Record<number, any> = b.auxiliaryDataSet ?? {};
     const invalid = new Set<number>((b.invalidTransactions ?? []).map((i: number | bigint) => Number(i)));
     const out: BlockRuleOutcome = { failures: [], reports: [], txs: bodies.length, witnessesVerified: 0, plutus: { evaluated: 0, skipped: 0, mismatches: 0, skipReasons: {} } };
+    // BBODY: header-declared body size vs the actual serialised body, and the header/body limits.
+    if (!inputs.skipBlockSizes && block.era >= 2 && block.era <= 7 && (ctx.phase ?? "both") !== "shadow") {
+        checkBlockSizes(out, {
+            era: block.era,
+            blockBytes: rawBlockBytesOf(block),
+            declaredBodySize: numOrNull(b.header?.body?.blockBodySize),
+            maxBlockHeaderSize: ctx.params?.maxBlockHeaderSize ?? null,
+            maxBlockBodySize: ctx.params?.maxBlockSize ?? null,
+        });
+    }
     if (bodies.length === 0) {
         // an empty Dijkstra block still has its BBODY header / Peras / Leios rules (bug 427)
         if (isDijkstraEra(block.era) && (ctx.phase ?? "both") !== "shadow") {
@@ -404,6 +482,9 @@ export async function evaluateShelleyBlockWithInputs(block: MultiEraBlock, ctx: 
     // the block's own transactions spend from / add to this map as they are evaluated in order
     const resolved = new Map(inputs.resolved);
     const pools = inputs.pools;
+    // genesis delegation state for classic PPUP / MIR authorization; snapshot MIR pending state per block.
+    const genesisDelegs = inputs.genesisDelegs && inputs.genesisDelegs.size ? inputs.genesisDelegs : genesisDelegsOf(ctx.genesis);
+    const mirPending = inputs.pendingMir ? new Map(inputs.pendingMir) : null;
     // Reward balances before each tx: a valid tx's withdrawals drain its accounts (`drainAccounts`), so a
     // later tx of the block withdrawing from the same account must take 0 (bug 272: every tx was
     // compared with the balance before the block).
@@ -448,7 +529,7 @@ export async function evaluateShelleyBlockWithInputs(block: MultiEraBlock, ctx: 
         // network = the slot-geometry name (preview/preprod/mainnet/custom) the job set, never config.network,
         // whose "testnet" is the address flag and normalises to preprod (bug 144).
         let res: ReturnType<typeof checkBlockTxPhase2>;
-        try { res = checkBlockTxPhase2({ era: block.era, bodyBytes, witnessSetBytes, resolved, params: ctx.params, markedInvalid, network: getEpochNetwork() }); }
+        try { res = checkBlockTxPhase2({ era: block.era, bodyBytes, witnessSetBytes, resolved, params: ctx.params, markedInvalid, network: getEpochNetwork(), eraHistory: ctx.eraHistory ?? null }); }
         catch (err) { out.plutus.skipped++; out.reports.push(`tx[${i}]: plutus phase 2 not evaluated: ${err instanceof Error ? err.message : String(err)}`); return; }
         const v = res.verdict;
         const n = res.result.redeemers.length;
@@ -499,16 +580,81 @@ export async function evaluateShelleyBlockWithInputs(block: MultiEraBlock, ctx: 
             (w.proves[k]!.kind === "key" ? provenKeys : provenRoots).add(w.proves[k]!.hash);
         }
         for (const p of w.problems) out.failures.push(`tx[${i}]: ${p}`);
+        // Dijkstra sub-transactions are always-run rules (Dingo dijkstra_required_datum_test /
+        // dijkstra_child_metadata_test loop over isValid true and false): check them before the
+        // invalid branch so a declared-invalid top-level transaction still answers for its children.
+        if (isDijkstraEra(block.era)) {
+            // SUBUTXO / SUBUTXOW essentials: inputs in the UTxO before the batch, vkey witnesses
+            // for the sub-transaction's own needs, validity interval, output network
+            subTransactionsOf(body).forEach((st: any, j: number) => {
+                const sb = st?.body ?? st;
+                const sw = perSub[i]?.[j];
+                const proven = new Set<string>();
+                if (sw) for (let k = 0; k < sw.proves.length; k++) {
+                    if (!ok[sw.start + k]) { out.failures.push(`tx[${i}].sub[${j}]: vkey witness ${sw.proves[k]!.hash.slice(0, 12)}… has an invalid signature`); continue; }
+                    if (sw.proves[k]!.kind === "key") proven.add(sw.proves[k]!.hash);
+                }
+                for (const p of sw?.problems ?? []) out.failures.push(`tx[${i}].sub[${j}]: ${p}`);
+                const missingIns = ((sb.inputs ?? []) as any[]).map(utxoRefOf).filter((r): r is string => !!r && !resolved.has(r));
+                if (missingIns.length) out.failures.push(`tx[${i}].sub[${j}]: spends ${missingIns.length} input(s) not in the UTxO set: ${missingIns.slice(0, 2).join(", ")}`);
+                // SUBLEDGER required datum (Dingo dijkstra_required_datum_test): an input locked by a
+                // Plutus script that carries a datum hash needs that datum in the sub-transaction's
+                // own witness set - the top-level datums do not satisfy it.
+                const childDatums = new Set<string>();
+                for (const d of ((st?.witnessSet?.datums ?? []) as any[])) { try { childDatums.add(toHex(hashData(d))); } catch { /* unhashable: the ledger decoder rejects it */ } }
+                for (const r of ((sb.inputs ?? []) as any[]).map(utxoRefOf).filter((x): x is string => !!x)) {
+                    const u = resolved.get(r);
+                    if (!u) continue;
+                    const pc = paymentCredOf(u.address);
+                    if (pc?.kind !== "script") continue;
+                    if (u.inlineDatumCbor) continue;
+                    const dh = u.datumHash?.toLowerCase();
+                    if (dh && !childDatums.has(dh)) out.failures.push(`tx[${i}].sub[${j}]: input ${r} needs datum ${dh.slice(0, 12)}… in the sub-transaction's witness set`);
+                }
+                // SUBLEDGER child metadata binding (Dingo dijkstra_child_metadata_test): the child body's
+                // aux data hash must match the hash of the child's own auxiliary data; the top-level
+                // metadata does not satisfy a child hash, and metadata without a hash is rejected too.
+                const rawChildHash = (sb as any)?.auxDataHash;
+                const childAuxHash = rawChildHash != null ? (typeof rawChildHash === "string" ? rawChildHash : String(rawChildHash.toString?.() ?? "")).toLowerCase() : null;
+                const childAux: any = (st as any)?.auxiliaryData ?? (st as any)?.auxData ?? null;
+                let childAuxBytes: Uint8Array | null = null;
+                let h: string | null = null;
+                if (childAux) {
+                    try {
+                        const bytes: Uint8Array = typeof childAux.toCborBytes === "function" ? childAux.toCborBytes() : Cbor.encode(childAux.toCborObj?.() ?? childAux);
+                        childAuxBytes = bytes;
+                        h = toHex(blake2b_256(bytes));
+                    } catch { h = null; }
+                }
+                if (childAuxHash) {
+                    if (!childAux) out.failures.push(`tx[${i}].sub[${j}]: aux data hash ${childAuxHash.slice(0, 12)}… without child metadata`);
+                    else if (h !== childAuxHash) out.failures.push(`tx[${i}].sub[${j}]: child metadata does not match its aux data hash ${childAuxHash.slice(0, 12)}…`);
+                } else if (childAux) {
+                    out.failures.push(`tx[${i}].sub[${j}]: child metadata without an aux data hash`);
+                }
+                if (childAuxBytes) {
+                    const bad = invalidMetadatum(childAuxBytes);
+                    if (bad) out.failures.push(`tx[${i}].sub[${j}]: InvalidMetadata: ${bad}`);
+                }
+                const subSink = { failures: [] as string[], reports: [] as string[] };
+                checkValidityInterval(subSink, block.era, sb, ctx.slot);
+                const req = requiredWitnesses(sb, resolved, block.era);
+                const missingKeys = [...req.keyHashes].filter((k) => !proven.has(k));
+                if (missingKeys.length) subSink.failures.push(`missing vkey witness for ${missingKeys.length} key(s)`);
+                for (const f of subSink.failures) out.failures.push(`tx[${i}].sub[${j}]: ${f}`);
+                for (const f of subSink.reports) out.reports.push(`tx[${i}].sub[${j}]: ${f}`);
+            });
+        }
         if (invalid.has(i)) {
             // Phase-2 failure marked by the block producer: the collateral is consumed
             // (and the collateral return produced) instead of the inputs and outputs.
-            if (isDijkstraEra(block.era)) {
-                const a = evaluateAlonzoRules({ era: block.era, collateralOnly: true, body, witnessSet: wits[i], resolved, plutusScripts: new Set(), nativeScripts: new Set(), params });
-                for (const f of a.failures) out.failures.push(`tx[${i}]: ${f}`);
-            } else if (phase !== "shadow") {
+            if (phase !== "shadow") {
                 // Bug 534: cardano-ledger runs the whole UTXOW / UTXO rule for a transaction marked invalid (inputs,
                 // fee, value conservation, validity interval, witnesses, outputs, collateral); only LEDGER's
                 // withdrawal / treasury checks, CERTS and GOV are skipped. Before, only collateral was checked here.
+                // Audit slice 2: Dijkstra (is_valid=false) used to run collateral rules only; Dingo's
+                // dijkstra_validity_scoping_test classifies the whole tx-level rule set as always-run for
+                // an invalid Dijkstra transaction, and only the semantic rules as valid-only (isValid).
                 const bodyLen = sliceLength(body), witLen = sliceLength(wits[i]);
                 const auxDataBytes = aux[i] ? auxBytesOf(i) : null;
                 const auxLen = aux[i] ? (auxDataBytes?.length ?? null) : 1;
@@ -527,6 +673,8 @@ export async function evaluateShelleyBlockWithInputs(block: MultiEraBlock, ctx: 
                     stakeRegistered,
                     refScriptBytes: block.era >= 7 ? txRefScriptsSize(body, (r) => resolved.get(r)) : 0,
                     exactness: inputs.exactness,
+                    genesisDelegs,
+                    mirPending,
                     isValid: false,
                 });
                 for (const f of r.failures) out.failures.push(`tx[${i}]: ${f}`);
@@ -536,40 +684,18 @@ export async function evaluateShelleyBlockWithInputs(block: MultiEraBlock, ctx: 
             }
             // Bug 535: BBODY's maxBlockExUnits sums every transaction of the block, invalid ones included
             // (cardano-ledger Alonzo `validateExUnits`: foldMap getTotalExUnits over all txs)
-            for (const rd of effectiveRedeemers((wits[i]?.redeemers ?? []) as any[], Number(block.era))) {
+            const invSubReds: any[] = isDijkstraEra(block.era) ? subTransactionsOf(body).flatMap((st: any) => (st?.witnessSet?.redeemers ?? []) as any[]) : [];
+            for (const rd of effectiveRedeemers([...((wits[i]?.redeemers ?? []) as any[]), ...invSubReds], Number(block.era))) {
                 blockMem += BigInt(rd.execUnits?.mem ?? 0);
                 blockSteps += BigInt(rd.execUnits?.steps ?? rd.execUnits?.cpu ?? 0);
             }
             // …and its scripts must really fail (UTXOS: ValidationTagMismatch otherwise)
-            if (phase2Here && block.era >= 5 && ((wits[i]?.redeemers ?? []) as any[]).length > 0) runPhase2(i, true);
+            if (phase2Here && block.era >= 5 && (((wits[i]?.redeemers ?? []) as any[]).length > 0 || invSubReds.length > 0)) runPhase2(i, true);
             const txHashHex = String(body.hash?.toString?.() ?? "").toLowerCase();
             const ret = body.collateralReturn ? outputLike(body.collateralReturn) : null;
             blockRefScripts.add(body, true, txHashHex, ret ? [ret] : []);
             if (txHashHex) advanceResolved(resolved, txHashHex, [...(body.collateralInputs ?? [])], [], (body.outputs ?? []).length, ret ? [ret] : []);
             continue;
-        }
-        if (isDijkstraEra(block.era)) {
-            // SUBUTXO / SUBUTXOW essentials: inputs in the UTxO before the batch, vkey witnesses
-            // for the sub-transaction's own needs, validity interval, output network
-            subTransactionsOf(body).forEach((st: any, j: number) => {
-                const sb = st?.body ?? st;
-                const sw = perSub[i]?.[j];
-                const proven = new Set<string>();
-                if (sw) for (let k = 0; k < sw.proves.length; k++) {
-                    if (!ok[sw.start + k]) { out.failures.push(`tx[${i}].sub[${j}]: vkey witness ${sw.proves[k]!.hash.slice(0, 12)}… has an invalid signature`); continue; }
-                    if (sw.proves[k]!.kind === "key") proven.add(sw.proves[k]!.hash);
-                }
-                for (const p of sw?.problems ?? []) out.failures.push(`tx[${i}].sub[${j}]: ${p}`);
-                const missingIns = ((sb.inputs ?? []) as any[]).map(utxoRefOf).filter((r): r is string => !!r && !resolved.has(r));
-                if (missingIns.length) out.failures.push(`tx[${i}].sub[${j}]: spends ${missingIns.length} input(s) not in the UTxO set: ${missingIns.slice(0, 2).join(", ")}`);
-                const subSink = { failures: [] as string[], reports: [] as string[] };
-                checkValidityInterval(subSink, block.era, sb, ctx.slot);
-                const req = requiredWitnesses(sb, resolved);
-                const missingKeys = [...req.keyHashes].filter((k) => !proven.has(k));
-                if (missingKeys.length) subSink.failures.push(`missing vkey witness for ${missingKeys.length} key(s)`);
-                for (const f of subSink.failures) out.failures.push(`tx[${i}].sub[${j}]: ${f}`);
-                for (const f of subSink.reports) out.reports.push(`tx[${i}].sub[${j}]: ${f}`);
-            });
         }
         const bodyLen = sliceLength(body), witLen = sliceLength(wits[i]);
         const auxDataBytes = aux[i] ? auxBytesOf(i) : null;
@@ -594,15 +720,20 @@ export async function evaluateShelleyBlockWithInputs(block: MultiEraBlock, ctx: 
             treasury: inputs.treasury,
             refScriptBytes,
             exactness: inputs.exactness,
+            genesisDelegs,
+            mirPending,
         });
         for (const f of r.failures) out.failures.push(`tx[${i}]: ${f}`);
         for (const f of r.reports) out.reports.push(`tx[${i}]: ${f}`);
-        for (const rd of effectiveRedeemers((wits[i]?.redeemers ?? []) as any[], Number(block.era))) {
+        // Dijkstra sub-transactions carry their own witness sets and redeemers (key 23); the phase-2
+        // contexts and the block ex-unit totals must include them (audit slice 2 SUBLEDGER).
+        const subReds: any[] = isDijkstraEra(block.era) ? subTransactionsOf(body).flatMap((st: any) => (st?.witnessSet?.redeemers ?? []) as any[]) : [];
+        for (const rd of effectiveRedeemers([...((wits[i]?.redeemers ?? []) as any[]), ...subReds], Number(block.era))) {
             blockMem += BigInt(rd.execUnits?.mem ?? 0);
             blockSteps += BigInt(rd.execUnits?.steps ?? rd.execUnits?.cpu ?? 0);
         }
         // Phase 2: every script succeeds within its declared units (rules/phase2.ts)
-        if (phase2Here && block.era >= 5 && r.failures.length === 0 && ((wits[i]?.redeemers ?? []) as any[]).length > 0) runPhase2(i, false);
+        if (phase2Here && block.era >= 5 && r.failures.length === 0 && (((wits[i]?.redeemers ?? []) as any[]).length > 0 || subReds.length > 0)) runPhase2(i, false);
         const txHashHex = String(body.hash?.toString?.() ?? "").toLowerCase();
         const created = ((body.outputs ?? []) as any[]).map(outputLike);
         blockRefScripts.add(body, false, txHashHex, created);

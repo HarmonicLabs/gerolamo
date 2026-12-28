@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "bash scripts/dev-wait.sh",
     "typecheck": "tsc --noEmit --pretty false 2>&1 | grep -E '^src/' > /tmp/gerolamo-ui-tsc.txt || true; if [ -s /tmp/gerolamo-ui-tsc.txt ]; then cat /tmp/gerolamo-ui-tsc.txt; exit 1; else echo 'Type check passed'; exit 0; fi",
-    "test": "bun test src"
+    "test": "bun test ./src"
   },
   "dependencies": {
     "electrobun": "^1.18.1",

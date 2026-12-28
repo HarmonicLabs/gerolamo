@@ -22,6 +22,7 @@ import { logger } from "../utils/logger";
 import type { ResolvedUtxo } from "../consensus/rules/resolvedUtxo";
 import { collectShelleyWitnesses } from "../consensus/rules/witnesses";
 import { runWitnessVerifyJob } from "../consensus/workers/witnessJob";
+import { getHardForkHistory } from "../consensus/hfc/hfcNode";
 import type { ValidationPool } from "../consensus/workers/ValidationPool";
 import { outputLike, advanceResolved } from "../consensus/rules/blockRulesPure";
 import { utxoRefOf } from "../consensus/rules/resolvedUtxo";
@@ -33,6 +34,7 @@ import { checkBlockGovernance, govRulesMode } from "../consensus/governance/govV
 import { bodyHasGovernance } from "../consensus/governance/govTxDecode";
 import type { GovLedgerView } from "../consensus/governance/govRules";
 import { evaluateMempoolPhase1, MAX_REF_SCRIPT_SIZE_PER_BLOCK, totalExUnits, txRefScriptBytes, type MempoolLedgerState, type MempoolLookups, type WitnessVerdict } from "./conwayMempoolRules";
+import { txEraOrderError } from "../consensus/rules/txRules";
 import { parseMempoolTx, type MempoolTx } from "./mempoolTx";
 import type { MempoolPlutusJob, MempoolPlutusResult } from "./plutusJob";
 import { runMempoolPlutusJob } from "./plutusJob";
@@ -49,6 +51,8 @@ export interface MempoolLedgerView {
     rewardBalances(creds: string[]): Promise<Map<string, bigint> | undefined>;
     /** Registration / delegation state of stake credentials (keys `credKey(type, hex)`); null when unknown. */
     stake(creds: Array<{ hex: string; type: number }>): Promise<{ registered: Set<string>; delegated: Map<string, string> } | null>;
+    /** Conway: which of these key-hash reward accounts (typed hex) are delegated to a DRep; undefined when unknown. */
+    drepDelegated?(keys: string[]): Promise<Map<string, boolean> | undefined>;
     /** The network name for slot → time in the Plutus context (preview / preprod / mainnet). */
     epochNetwork(): string;
     /** Are the reward balances exact (nodeLedgerStore `ledgerStateExact`)? The withdrawal-amount rule is strict only then. Absent: not exact. */
@@ -77,6 +81,8 @@ interface Entry {
     steps: bigint;
     refBytes: number;
     phase2: MempoolPlutusResult["verdict"] | "none";
+    /** Slot the phase-2 verdict was computed at; a revalidation at another slot re-runs it. */
+    phase2Slot: bigint | null;
     addedAt: number;
 }
 
@@ -203,9 +209,9 @@ export class ValidatingMempool {
 
     // ───────────────────────── admission ─────────────────────────
 
-    /** Validate and admit one transaction (bytes as submitted). */
-    addTx(bytes: Uint8Array, source = "local"): Promise<AddTxResult> {
-        return this.lock.run(() => this.addLocked(bytes, source));
+    /** Validate and admit one transaction (bytes as submitted); `wireEra` is the HFC era index carried on N2C/N2N (6 Conway, 7 Dijkstra). */
+    addTx(bytes: Uint8Array, source = "local", wireEra?: number | null): Promise<AddTxResult> {
+        return this.lock.run(() => this.addLocked(bytes, source, wireEra));
     }
 
     private reject(txId: string | null, failures: CborObj[], reasons: string[], t0: number, source: string): AddTxResult {
@@ -217,7 +223,7 @@ export class ValidatingMempool {
         return { ok: false, txId, failures, reasons, ms };
     }
 
-    private async addLocked(bytes: Uint8Array, source: string): Promise<AddTxResult> {
+    private async addLocked(bytes: Uint8Array, source: string, wireEra?: number | null): Promise<AddTxResult> {
         // Let the event loop run between admissions: a burst of submissions must not queue up as
         // one long run of microtasks in front of the sync loop's I/O.
         await yieldNow();
@@ -228,8 +234,20 @@ export class ValidatingMempool {
         const slot = tip.slot + 1n;
         const state = await this.opts.view.state(slot);
         if (!state) return this.reject(null, [LedgerF.mempoolFailure("protocol parameters for the current epoch are not available")], ["no parameters"], t0, source);
+        const ledgerEra = state.era ?? 7;
+        const wireLedgerEra = wireEra != null ? Number(wireEra) + 1 : null;
+        if (wireLedgerEra != null) {
+            const eraErr = txEraOrderError(wireLedgerEra, ledgerEra);
+            if (eraErr) return this.reject(null, [LedgerF.mempoolFailure(eraErr)], [eraErr], t0, source);
+        }
         let tx: MempoolTx;
-        try { tx = parseMempoolTx(bytes, state.era); }
+        try {
+            try { tx = parseMempoolTx(bytes, wireLedgerEra ?? state.era); }
+            catch (stateErr) {
+                if (wireLedgerEra != null) throw stateErr;
+                tx = parseMempoolTx(bytes); // natural decode may identify a future/previous era instead of an undecodable tx
+            }
+        }
         catch (err) { return this.reject(null, [LedgerF.mempoolFailure(`transaction does not decode: ${err instanceof Error ? err.message : String(err)}`)], ["undecodable"], t0, source); }
         this.lastState = state;
         const overlay = this.overlay();
@@ -275,7 +293,7 @@ export class ValidatingMempool {
         }
 
         const { mem, steps } = totalExUnits(tx);
-        const entry: Entry = { tx, ticket: this.nextTicket++, wits, bytes: tx.size + PER_TX_OVERHEAD, mem, steps, refBytes: txRefScriptBytes(tx, look.resolved), phase2, addedAt: Date.now() };
+        const entry: Entry = { tx, ticket: this.nextTicket++, wits, bytes: tx.size + PER_TX_OVERHEAD, mem, steps, refBytes: txRefScriptBytes(tx, look.resolved), phase2, phase2Slot: phase2 !== "none" ? slot : null, addedAt: Date.now() };
         const m = this.measures(), cap = this.capacity(state);
         if (m.bytes.size + entry.bytes > cap.bytes || m.exUnitsMemory.size + mem > cap.mem || m.exUnitsSteps.size + steps > cap.steps || m.referenceScriptsBytes.size + entry.refBytes > cap.refBytes) {
             return this.reject(tx.txId, [LedgerF.mempoolFailure("mempool is full")], ["mempool full"], t0, source);
@@ -384,7 +402,21 @@ export class ValidatingMempool {
             }
             else for (const w of (e.tx.body.withdrawals?.map ?? []) as any[]) { const k = rewardAccountKey(w.rewardAccount); if (balances.has(k)) balances.set(k, 0n); }
         }
-        return { resolved, pools, rewardBalances: balances, stake, exactness: this.opts.view.exactness?.() };
+        // Conway DRep-delegated withdrawal rule: key withdrawal accounts' delegation at the tip,
+        // plus the DRep-delegating certificates of earlier mempool transactions.
+        const wdKeys = tx.withdrawals.filter((w) => w.credType === 0).map((w) => w.credHex.toLowerCase());
+        const rawDrep = wdKeys.length && this.opts.view.drepDelegated ? await this.opts.view.drepDelegated([...new Set(wdKeys)]) : undefined;
+        const drepDelegated = rawDrep ? new Map(rawDrep) : undefined;
+        if (drepDelegated) for (const e of before) if (e.tx.isValid) {
+            for (const b of [...subBodiesOf(e.tx.body), e.tx.body]) for (const c of (b?.certs ?? []) as any[]) {
+                const cred = c.stakeCredential; if (!cred) continue;
+                const key = credKey(Number(cred.type) === 1 || cred.type === "script" ? 1 : 0, String(cred.hash?.toString?.() ?? "").toLowerCase());
+                const t = Number(c.certType);
+                if (t === 9 || t === 10 || t === 12 || t === 13) drepDelegated.set(key, true);
+                else if (t === 1 || t === 8) drepDelegated.delete(key);
+            }
+        }
+        return { resolved, pools, rewardBalances: balances, stake, exactness: this.opts.view.exactness?.(), drepDelegated };
     }
 
     private async verifyWitnesses(tx: MempoolTx): Promise<WitnessVerdict> {
@@ -409,6 +441,7 @@ export class ValidatingMempool {
         const job: MempoolPlutusJob = {
             kind: "mempoolPlutus", era: tx.era, tx: tx.bytes, bodyBytes: tx.bodyBytes, witnessSetBytes: tx.witnessSetBytes, markedInvalid: !tx.isValid,
             resolved, params: state.params, genesis: state.genesis, network: state.network, epochNetwork: this.opts.view.epochNetwork(),
+            eraHistory: this.tipSlot != null ? getHardForkHistory()?.eraHistory(this.tipSlot) ?? null : null,
         };
         try { return this.opts.pool ? await this.opts.pool.evaluateMempoolPlutus(job) : await runMempoolPlutusJob(job); }
         catch (err) { return { verdict: "unchecked", detail: err instanceof Error ? err.message : String(err), evaluated: 0, ms: 0 }; }
@@ -475,7 +508,16 @@ export class ValidatingMempool {
         for (const e of list) {
             const look = await this.lookups(e.tx, { spent, created }, kept);
             const r = evaluateMempoolPhase1(e.tx, state, look, e.wits);
-            if (!r.failures.length) {
+            let keep = !r.failures.length;
+            // A cached phase-2 verdict belongs to the slot it was computed at: re-run it when
+            // revalidating at another slot (state, resolved inputs and the epoch clock moved).
+            if (keep && e.phase2 !== "none" && e.phase2Slot !== slot) {
+                const res = await this.runPlutus(e.tx, look.resolved, state);
+                e.phase2 = res.verdict;
+                e.phase2Slot = slot;
+                if ((res.verdict === "failed" && this.opts.rejectFailedPlutus) || (res.verdict === "unchecked" && this.opts.rejectUncheckedPlutus)) keep = false;
+            }
+            if (keep) {
                 kept.push(e);
                 this.applyToOverlay(e.tx, spent, created);
             }

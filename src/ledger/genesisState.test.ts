@@ -15,7 +15,7 @@ import chain from "../consensus/byron/__fixtures__/preprod-byron-chain.json";
 import { LedgerStore } from "./LedgerStore";
 import { StakeReads, StakeWrites } from "./stakeStore";
 import { UtxoReads, UtxoWrites } from "./utxoStore";
-import { AVVM_STASH_DB, buildGenesisLedgerState, readGenesisMeta, returnStashedAvvm, startEraAtGenesis, translateByronUtxoAtShelleyStart, utxoTotals, writeGenesisLedgerState, type GenesisInputs } from "./genesisState";
+import { AVVM_STASH_DB, alonzoGenesisCostModels, buildGenesisLedgerState, readGenesisMeta, returnStashedAvvm, startEraAtGenesis, translateByronUtxoAtShelleyStart, utxoTotals, writeGenesisLedgerState, type GenesisInputs } from "./genesisState";
 import { configureLedgerStore, getLedgerStore, ledgerAfterRange, ledgerBeginBlock, ledgerCommitBlock, ledgerStateExact, ledgerStoreBroken, openNodeLedgerStore } from "./nodeLedgerStore";
 import { initSql } from "../sql";
 
@@ -24,7 +24,7 @@ afterAll(() => { getLedgerStore()?.close(); configureLedgerStore("sqlite"); rmSy
 const cfgDir = (n: string) => join(import.meta.dir, "..", "config", n);
 const json = (n: string, f: string) => JSON.parse(readFileSync(join(cfgDir(n), f), "utf8"));
 const config = (n: string) => json(n, "config.json");
-function inputs(n: "preview" | "preprod" | "mainnet"): GenesisInputs {
+function inputs(n: "preview" | "preprod" | "mainnet" | "musashi"): GenesisInputs {
     const c = config(n);
     return {
         network: n, networkMagic: Number(c.networkMagic ?? (n === "mainnet" ? 764824073 : 0)),
@@ -91,6 +91,20 @@ describe("genesis ledger state per network", () => {
     });
     test("a Byron-first chain needs the genesis hash", async () => {
         await expect(buildGenesisLedgerState({ ...inputs("preprod"), byronGenesisHash: null })).rejects.toThrow("Byron genesis hash");
+    });
+    test("Musashi extraConfig: initial funds, registered pool and delegation are injected; Alonzo extraConfig cost models load", async () => {
+        const g = await buildGenesisLedgerState(inputs("musashi"));
+        expect(g.startEra).toBe(6);
+        expect(g.utxos).toHaveLength(2);
+        expect(g.utxoTotal).toBe(30_000_000_900_000_000n);
+        expect(g.reserves).toBe(MAX - 30_000_000_900_000_000n);
+        expect(g.pools).toHaveLength(1);
+        expect(g.pools[0]!.poolId).toBe("7fcc0a0422c57dcde8d93d0c1046fe8f7f32222e7c6f925ade0818d6");
+        expect(g.pools[0]!.params.rewardAccount).toBe("1debf68108e86ef9893e3cbb60018629e5b1bd16698201fa8e60589e");
+        expect(g.accounts).toHaveLength(1);
+        expect(g.accounts[0]).toEqual({ cred: "c1165fa6c9a943f10a685e7d0a5d15e0003847244e7d1a766d788c3e", pool: "7fcc0a0422c57dcde8d93d0c1046fe8f7f32222e7c6f925ade0818d6", ptr: null });
+        expect(g.utxos.find((u) => u.lovelace === "900000000")!.stake_key).toBe("c1165fa6c9a943f10a685e7d0a5d15e0003847244e7d1a766d788c3e");
+        expect(alonzoGenesisCostModels(json("musashi", "alonzo-genesis.json"))!.PlutusV3).toHaveLength(350);
     });
 });
 

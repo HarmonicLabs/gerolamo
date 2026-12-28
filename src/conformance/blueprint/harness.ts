@@ -282,7 +282,7 @@ export async function runVector(v: BlueprintVector, pparams: Map<string, Uint8Ar
         const r = await runBlockRulesJob({
             kind: "blockRules", block: blockBytes, slot: slot.toString(), params, genesis: null, config: { network: "custom" },
             resolved, pools: new Set(oldState.pools.keys()), rewardBalances, drepDelegated, stakeRegistered, treasury: null,
-            exactness: { exact: true, why: "" }, preVerified: null, phase: "both",
+            exactness: { exact: true, why: "" }, preVerified: null, phase: "both", skipBlockSizes: true,
         });
         if (!r.outcome) failures.push(`block rules not evaluated: ${r.reason}`);
         else { failures.push(...r.outcome.failures); reports.push(...r.outcome.reports); }

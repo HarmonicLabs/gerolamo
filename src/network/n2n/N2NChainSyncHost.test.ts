@@ -18,9 +18,11 @@ import type { RelayChainStore, RelayHeader } from "./RelayChainStore";
 
 class FakeMux extends EventEmitter {
     sent: Uint8Array[] = [];
+    closed = false;
     send(payload: Uint8Array): void {
         this.sent.push(payload);
     }
+    close(): void { this.closed = true; }
 }
 
 const point = (slot: bigint, byte: number) => new ChainPoint({
@@ -95,6 +97,31 @@ describe("N2NChainSyncHost", () => {
         expect(second).toBeInstanceOf(ChainSyncRollForward);
         expect(first.data).toEqual(store.headers[1]!.data);
         expect(second.data).toEqual(store.headers[2]!.data);
+    });
+});
+
+describe("N2NChainSyncHost: state limits", () => {
+    test("an oversized message closes the bearer", async () => {
+        const mux = new FakeMux();
+        const store = new FakeStore();
+        new N2NChainSyncHost(mux as unknown as Multiplexer, store, { maxMessageBytes: 32 });
+        mux.emit(MiniProtocol.ChainSync as any, new ChainSyncFindIntersect({ points: [store.headers[0]!.point] }).toCborBytes());
+        await Bun.sleep(0);
+        expect(mux.closed).toBe(true);
+        expect(mux.sent).toHaveLength(0);
+    });
+
+    test("the StMustReply timeout closes a connection waiting for a header at the tip", async () => {
+        const mux = new FakeMux();
+        const store = new FakeStore();
+        new N2NChainSyncHost(mux as unknown as Multiplexer, store, { pollIntervalMs: 1_000, timeouts: { mustReplyMs: 20 } });
+        const send = async (m: { toCborBytes(): Uint8Array }) => { mux.emit(MiniProtocol.ChainSync as any, m.toCborBytes()); await Bun.sleep(0); };
+        await send(new ChainSyncFindIntersect({ points: [store.headers[2]!.point] }));
+        await send(new ChainSyncRequestNext()); // positioning rollback
+        await send(new ChainSyncRequestNext()); // at tip → AwaitReply, StMustReply
+        expect(mux.closed).toBe(false);
+        await Bun.sleep(40);
+        expect(mux.closed).toBe(true);
     });
 });
 

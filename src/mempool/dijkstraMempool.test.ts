@@ -1,10 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { Cbor, CborArray } from "@harmoniclabs/cbor";
 import { Address, Credential, CredentialType, DijkstraTx, DijkstraTxBody, DijkstraTxOut, DijkstraTxWitnessSet, DijkstraUTxO, PubKeyHash, Value } from "@harmoniclabs/cardano-ledger-ts";
 import { blake2b_256 } from "@harmoniclabs/crypto";
 import { fromHex, toHex } from "@harmoniclabs/uint8array-utils";
 import { readFileSync } from "node:fs";
-import { evaluateDijkstraMempoolPhase1 } from "./conwayMempoolRules";
+import { evaluateDijkstraMempoolPhase1, totalExUnits } from "./conwayMempoolRules";
 import { checkDijkstraGuarding } from "../consensus/rules/dijkstraRules";
 import type { MempoolLedgerState, MempoolLookups, WitnessVerdict } from "./conwayMempoolRules";
 import { ValidatingMempool, type MempoolLedgerView } from "./ValidatingMempool";
@@ -12,6 +12,9 @@ import { mempoolToBlockTransactionBytes, parseMempoolTx } from "./mempoolTx";
 import type { ResolvedUtxo } from "../consensus/rules/resolvedUtxo";
 import type { EpochBodyParams } from "../consensus/epochParams";
 import { assembleBody, splitTx } from "../pool/bodyAssembly";
+import { setExperimentalHardForks } from "../consensus/hfc/experimental";
+beforeAll(() => setExperimentalHardForks(true));
+afterAll(() => setExperimentalHardForks(false));
 import { EMPTY_BODY, dijkstraBlockBodyFromSegments } from "../pool/forge";
 import { TxContext } from "../consensus/plutus/context";
 import { DList } from "../consensus/plutus/data";
@@ -39,8 +42,9 @@ const out = (lovelace: bigint) => ({ address: Address.fromString(addrOf(KEY_A)),
 
 class FakeLedger implements MempoolLedgerView {
     utxo = new Map<string, ResolvedUtxo>();
+    era = 8;
     async tip() { return { slot: 1000n, hash: "00".repeat(32) }; }
-    async state(slot: bigint) { return { slot, era: 8, params: { ...params, protocolMajor: 12 }, genesis: null, network: "testnet" as const }; }
+    async state(slot: bigint) { return { slot, era: this.era, params: { ...params, protocolMajor: 12 }, genesis: null, network: "testnet" as const }; }
     async resolve(refs: string[]) { const m = new Map<string, ResolvedUtxo>(); for (const r of refs) { const u = this.utxo.get(r); if (u) m.set(r, u); } return m; }
     async pools() { return new Set<string>(); }
     async rewardBalances() { return undefined; }
@@ -61,6 +65,14 @@ describe("Dijkstra mempool (bug 432)", () => {
         const block = Cbor.parse(parsed.blockBytes) as CborArray;
         expect(block.array.length).toBe(4);
         expect((block.array[3] as any).simple).toBe(true);
+    });
+    test("measures include sub-transaction redeemers' ExUnits", () => {
+        const parsed = parseMempoolTx(golden, 8);
+        const top = totalExUnits({ ...parsed, subTransactions: [] });
+        const sub = totalExUnits({ ...parsed, witnessSet: {}, subTransactions: parsed.subTransactions });
+        expect(sub.mem > 0n || sub.steps > 0n).toBe(true);
+        const all = totalExUnits(parsed);
+        expect(all).toEqual({ mem: top.mem + sub.mem, steps: top.steps + sub.steps });
     });
     test("the block form is byte-identical to the hashTx input and survives splitTx (era 8)", () => {
         const parsed = parseMempoolTx(golden, 8);
@@ -106,6 +118,24 @@ describe("Dijkstra mempool (bug 432)", () => {
         // the fake view's protocolMajor drives the era; patch it to 12 for the Dijkstra form.
         const r = await mp.addTx(bytes);
         expect(r.ok).toBe(true);
+    });
+    test("a Dijkstra transaction is rejected naturally decoded while the ledger is still Conway (era 7)", async () => {
+        const seed = new Uint8Array(32).fill(11);
+        const addrA = addrOf(toHex(keyHash(generateKeyPair(seed).vkey)));
+        const inputOut = new DijkstraTxOut({ address: Address.fromString(addrA), value: Value.lovelaces(10_000_000n) });
+        const body = new DijkstraTxBody({
+            inputs: [new DijkstraUTxO({ utxoRef: { id: TXH, index: 0 }, resolved: inputOut })],
+            outputs: [new DijkstraTxOut({ address: Address.fromString(addrA), value: Value.lovelaces(9_800_000n) })],
+            fee: 200_000n,
+        });
+        const tx = new DijkstraTx({ body, witnesses: new DijkstraTxWitnessSet({ vkeyWitnesses: [] }) });
+        tx.signWith(seed);
+        const ledger = new FakeLedger();
+        ledger.era = 7; // Conway: the Dijkstra mempool form (era 8) is not active yet
+        ledger.utxo.set(`${TXH}:0`, { ref: `${TXH}:0`, address: addrA, value: new Map([["lovelace", 10_000_000n]]), referenceScriptHash: null, hasDatum: false });
+        const r = await new ValidatingMempool({ view: ledger }).addTx(tx.toCborBytes());
+        expect(r.ok).toBe(false);
+        if (!r.ok) expect(r.reasons[0]).toContain("future era");
     });
     test("the Plutus V4 TxInfo lists the top-level Dijkstra fields (bug 435, top level)", () => {
         const seed = new Uint8Array(32).fill(10);

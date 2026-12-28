@@ -3,6 +3,11 @@ import { evaluateTxRules, type TxRuleParams } from "./txRules";
 import type { ResolvedUtxo } from "./resolvedUtxo";
 import { Address, Credential, CredentialType, PubKeyHash, Value } from "@harmoniclabs/cardano-ledger-ts";
 import { fromHex } from "@harmoniclabs/uint8array-utils";
+import { readFileSync } from "fs";
+import { join } from "path";
+import { MultiEraBlock } from "@harmoniclabs/cardano-ledger-ts";
+import { decodeLegacyPpupUpdate } from "./ledgerChecks";
+import { getEpochNetwork, setEpochNetwork } from "../../utils/epochFromSlotCalculations";
 
 const KEY_A = "aa".repeat(28), KEY_B = "bb".repeat(28), TXH = "cd".repeat(32);
 const addrOf = (keyHex: string) => Address.mainnet(new Credential({ type: CredentialType.KeyHash, hash: new PubKeyHash(fromHex(keyHex)) })).toString();
@@ -94,5 +99,32 @@ describe("native reference scripts (Babbage)", () => {
         const scriptIssues = (keys: Set<string>) => run({ era: 6, resolved, provenKeys: keys, params: { ...params, minUtxoValue: null, coinsPerUtxoByte: 4310n } }, body).failures.filter((f) => /script|redeemer|collateral/i.test(f));
         expect(scriptIssues(new Set([KEY_A, SIGNER]))).toEqual([]);
         expect(scriptIssues(new Set([KEY_A]))).toEqual([`native script ${POLICY.slice(0, 12)}… not satisfied`]);
+    });
+});
+
+
+describe("classic PPUP through evaluateTxRules (audit slice 3)", () => {
+    test("a real preprod proposal passes with its genesis delegates; without them it is NonGenesisUpdatePPUP", () => {
+        const hex = readFileSync(join(import.meta.dir, "../__fixtures__/preprod-block-518600.hex"), "utf8").trim();
+        const meb: any = MultiEraBlock.fromCbor(new Uint8Array(Buffer.from(hex, "hex")));
+        const body = meb.block.transactionBodies[0];
+        const update = decodeLegacyPpupUpdate(body.cborRef.toBuffer())!;
+        const genesisDelegs = new Map([...update.updates.keys()].map((gk) => [gk, KEY_A]));
+        const input = {
+            era: 3, body, witnessSet: {}, slot: 518600n, resolved: new Map<string, ResolvedUtxo>(), provenKeys: new Set([KEY_A]), provenRoots: new Set<string>(),
+            isPoolRegistered: () => false,
+            params: { ...params, network: "testnet" as const, protocolMajor: 3, protocolMinor: 0, epoch: 5, genesisQuorum: 5 },
+            txSizeBytes: 379, genesisDelegs,
+        };
+        const prev = getEpochNetwork();
+        setEpochNetwork("preprod");
+        try {
+            const ppupFailures = (keys: Set<string>) => evaluateTxRules({ ...input, provenKeys: keys }).failures
+                .filter((f) => f.startsWith("NonGenesisUpdatePPUP") || f.startsWith("PPUpdateWrongEpoch") || f.startsWith("PVCannotFollowPPUP"));
+            expect(ppupFailures(new Set([KEY_A]))).toEqual([]);
+            expect(ppupFailures(new Set()).length).toBe(7);
+        } finally {
+            setEpochNetwork(prev);
+        }
     });
 });

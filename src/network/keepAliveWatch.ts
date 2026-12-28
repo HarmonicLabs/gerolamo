@@ -20,6 +20,43 @@ export function keepAliveTimeoutMs(configured: number = settings().keepAliveTime
 
 export type KeepAliveVerdict = "ok" | "late-tick" | "overdue";
 
+/**
+ * Client-side keep-alive discipline (network-spec §3.10.2): one request in flight at a time and a
+ * response must echo the request's cookie; a mismatch is a protocol error.
+ */
+export class KeepAliveGate {
+    private cookie = 0;
+    private inFlight: number | null = null;
+
+    constructor(private readonly onMismatch?: (expected: number | null, got: number) => void) {}
+
+    get pending(): number | null {
+        return this.inFlight;
+    }
+
+    /** Cookie for the next request, or null when one is still unanswered. */
+    next(): number | null {
+        if (this.inFlight !== null) return null;
+        this.cookie = (this.cookie + 1) % 65536;
+        this.inFlight = this.cookie;
+        return this.inFlight;
+    }
+
+    /** Match a response cookie against the outstanding request. */
+    response(cookie: number): boolean {
+        if (this.inFlight === null || cookie !== this.inFlight) {
+            this.onMismatch?.(this.inFlight, cookie);
+            return false;
+        }
+        this.inFlight = null;
+        return true;
+    }
+
+    reset(): void {
+        this.inFlight = null;
+    }
+}
+
 export function keepAliveVerdict(o: {
     now: number;
     lastReplyAt: number;

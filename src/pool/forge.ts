@@ -14,6 +14,7 @@
  * header_body bytes at evolution `slotKesPeriod − opcert.kesPeriod`.
  */
 import { Cbor, CborArray, CborBytes, CborMap, CborSimple, CborTag, CborUInt, LazyCborArray, LazyCborMap } from "@harmoniclabs/cbor";
+import { headerHashForEra } from "../consensus/blockHeaderParser";
 import { blake2b_256 } from "@harmoniclabs/crypto";
 import { vrf03ProofToHash, vrf03Prove } from "../consensus/fastVrf";
 import { praosVrfInput } from "../consensus/vrfInputs";
@@ -75,8 +76,8 @@ export function signHeader(bodyBytes: Uint8Array, kes: KesKey, evolution: number
 }
 
 /** Header hash as ChainSync / BlockFetch identify the block. */
-export function headerHash(headerBytes: Uint8Array): Uint8Array {
-    return new Uint8Array(blake2b_256(headerBytes));
+export function headerHash(headerBytes: Uint8Array, era: number): Uint8Array {
+    return new Uint8Array(headerHashForEra(era, headerBytes));
 }
 
 export interface VrfForSlot { output: Uint8Array; proof: Uint8Array }
@@ -190,7 +191,7 @@ export function forgeBlock(input: ForgeInput): ForgedBlock {
         ? rawConcat([new Uint8Array([0x82]), Cbor.encode(new CborUInt(BigInt(input.era))), new Uint8Array([0x82]), headerBytes, dijkstraBody])
         : Cbor.encode(new CborArray([new CborUInt(BigInt(input.era)), new CborArray([header, Cbor.parse(body.txBodies), Cbor.parse(body.witnessSets), Cbor.parse(body.auxiliaryData), Cbor.parse(body.invalidTransactions)])]));
     const rollForwardData = Cbor.encode(new CborArray([new CborUInt(BigInt(input.era - 1)), new CborTag(24, new CborBytes(headerBytes))]));
-    return { headerBytes, headerHash: headerHash(headerBytes), blockFetchBytes, rollForwardData, vrf, kesEvolution: evolution };
+    return { headerBytes, headerHash: headerHash(headerBytes, input.era), blockFetchBytes, rollForwardData, vrf, kesEvolution: evolution };
 }
 
 // keep CborMap referenced for non-empty aux maps built by callers

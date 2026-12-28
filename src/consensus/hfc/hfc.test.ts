@@ -84,8 +84,8 @@ describe("ledger-driven transitions", () => {
         expect(h.noteEpochStart(4n, 8)).toEqual([]);
         expect(h.noteEpochStart(9n, 9)).toEqual([6]);
         expect(h.noteEpochStart(10n, 10)).toEqual([]); // Conway + 1 stays Conway
-        expect(h.noteEpochStart(20n, 12)).toEqual([]); // node 11: Conway's successor is NotDuringThisExecution
-        expect(h.startEpochs()).toEqual([0n, 0n, 0n, 0n, 0n, 3n, 9n]);
+        expect(h.noteEpochStart(20n, 12)).toEqual([7]); // node 12: protocol 12 begins Dijkstra
+        expect(h.startEpochs()).toEqual([0n, 0n, 0n, 0n, 0n, 3n, 9n, 20n]);
     });
 
     test("SanchoNet-style: every Test* trigger at 0 → Conway at epoch 0", () => {

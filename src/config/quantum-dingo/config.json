@@ -27,6 +27,7 @@
     "enabled": true,
     "host": "0.0.0.0",
     "port": 3011,
+    "publicAddress": "63.45.33.80:3011",
     "maxConnections": 64,
     "maxRangeBlocks": 256,
     "handshakeTimeoutMs": 10000,

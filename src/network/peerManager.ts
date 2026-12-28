@@ -1206,7 +1206,19 @@ export function getPeerGovernor(): PeerGovernor | undefined {
  * at most min(10, amount). IPv4 and IPv6.
  */
 export function listShareablePeers(amount: number): Array<{ host: string; port: number }> {
-    if (!governor) return [];
+    if (!governor) {
+        // Legacy mode (peerGovernor disabled): no peer set to advertise. Answer with our own public
+        // N2N address when one is configured, so peers that ask us for peers can dial our inbound
+        // listener and pull the blocks we forge (relay-2 does it over duplex; relay-1 does not).
+        const pub = activeConfig?.n2n?.publicAddress;
+        if (pub && amount > 0) {
+            const i = pub.lastIndexOf(":");
+            const host = i > 0 ? pub.slice(0, i).replace(/^\[|\]$/g, "") : "";
+            const port = Number(i > 0 ? pub.slice(i + 1) : "");
+            if (host && Number.isInteger(port) && port > 0 && port <= 65535) return [{ host, port }];
+        }
+        return [];
+    }
     const now = Date.now();
     if (now >= shareSalt.until) shareSalt = { salt: (selectionRng() * 0xffffffff) >>> 0, until: now + PEER_SHARE_STICKY_MS };
     return governor.shareablePeers(amount, shareSalt.salt, now);

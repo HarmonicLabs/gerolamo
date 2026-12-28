@@ -68,5 +68,7 @@
     },
     "shelleyGenesisHash": "363498d1024f84bb39d3fa9593ce391483cb40d479b87233f868d6e57c3a400d",
     "alonzoGenesisFile": "./src/config/preview/alonzo-genesis.json",
-    "conwayGenesisFile": "./src/config/preview/conway-genesis.json"
+    "conwayGenesisFile": "./src/config/preview/conway-genesis.json",
+    "ExperimentalHardForksEnabled": true,
+    "experimentalHardForksEnabled": true
 }

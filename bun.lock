@@ -15,7 +15,7 @@
         "@harmoniclabs/cbor": "^2.1.0",
         "@harmoniclabs/crypto": "^0.3.1",
         "@harmoniclabs/kes": "file:vendor/harmoniclabs-kes-0.1.0.tgz",
-        "@harmoniclabs/mithril-ts": "file:vendor/harmoniclabs-mithril-ts-0.1.1.tgz",
+        "@harmoniclabs/mithril-ts": "file:vendor/harmoniclabs-mithril-ts-0.1.2.tgz",
         "@harmoniclabs/obj-utils": "^1.0.0",
         "@harmoniclabs/ouroboros-miniprotocols-ts": "^0.0.6-dev0",
         "@harmoniclabs/plutus-machine": "3.0.3",
@@ -99,7 +99,7 @@
 
     "@harmoniclabs/kes": ["@harmoniclabs/kes@vendor/harmoniclabs-kes-0.1.0.tgz", { "dependencies": { "@harmoniclabs/crypto": "^0.3.1" } }, "sha512-Nxc4j2HnqVO3uJpfDmINwDlkg8E1TeaufJDoBhICLlZCyN5XylriWPwzoVSrLhUg66t/O0NuH4JzssL3urRCOA=="],
 
-    "@harmoniclabs/mithril-ts": ["@harmoniclabs/mithril-ts@vendor/harmoniclabs-mithril-ts-0.1.1.tgz", { "dependencies": { "@harmoniclabs/crypto": "^0.3.1" } }, "sha512-xqOwaopRIDei0dnxhBJ0sZBAL54ql5d1jXOaMUG42Sa1xcBoKJB6miWJhkzT07HObpEQM18pSxTDqiTt2Iompg=="],
+    "@harmoniclabs/mithril-ts": ["@harmoniclabs/mithril-ts@vendor/harmoniclabs-mithril-ts-0.1.2.tgz", { "dependencies": { "@harmoniclabs/crypto": "^0.3.1" } }, "sha512-Joayotc7TjN0z1xeUXQLhBXlzTTMY72YOXZBkUCa3UwQoBcHAUO5frW4Y8/xwNrfxjiIepCeBTlykN2bzwpBjQ=="],
 
     "@harmoniclabs/obj-utils": ["@harmoniclabs/obj-utils@1.0.0", "", {}, "sha512-EO1bQBZAORrutcP+leP5YNDwNd/9TOE23VEvs3ktniXg6w0knUrLjUIl2Pkcbs/D1VQxqmsNpXho+vaMj00qxA=="],
 
